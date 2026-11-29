@@ -6,10 +6,19 @@ import Foundation
 /// （Web 版同样用本地时间字符串，不带时区）。
 enum Format {
 
+    static let businessCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar
+    }()
+
+    private static let localPattern = #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$"#
+    private static let dayPattern = #"^\d{4}-\d{2}-\d{2}$"#
+
     private static let localFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.calendar = businessCalendar
         formatter.timeZone = .current
         formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
         return formatter
@@ -18,53 +27,46 @@ enum Format {
     private static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.calendar = businessCalendar
         formatter.timeZone = .current
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter
     }()
 
-    private static let preciseFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = .current
-        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        return formatter
-    }()
-
-    /// 解析 'YYYY-MM-DDTHH:mm'（也接受带秒的写法），非法返回 nil。
-    /// 与 Web 版 validDateTime 同口径：解析后回读一次，确认不是 2026-02-30 这类非法日期。
+    /// 解析 'YYYY-MM-DDTHH:mm'，可带 0-59 秒与 1-3 位毫秒；非法返回 nil。
     static func parseLocal(_ value: String?) -> Date? {
-        guard let value, !value.isEmpty else { return nil }
-        let trimmed = value.trimmingCharacters(in: .whitespaces)
-        guard trimmed.count >= 16 else { return nil }
-        let head = String(trimmed.prefix(16))
+        guard let value, value.range(of: localPattern, options: .regularExpression) == value.startIndex..<value.endIndex else {
+            return nil
+        }
+        let head = String(value.prefix(16))
         guard let date = localFormatter.date(from: head) else { return nil }
-        // 回读校验：年/月/日/时/分必须与输入一致
-        let local = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-        let datePart = String(head.prefix(10))
+        let local = businessCalendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        let dateParts = String(head.prefix(10)).split(separator: "-")
         let timePart = String(head.suffix(5))
-        let dateParts = datePart.split(separator: "-")
         guard dateParts.count == 3,
               let year = Int(dateParts[0]), let month = Int(dateParts[1]), let day = Int(dateParts[2]),
-              let hour = Int(timePart.prefix(2)), let minute = Int(timePart.suffix(2))
-        else { return nil }
-        guard local.year == year, local.month == month, local.day == day,
+              let hour = Int(timePart.prefix(2)), let minute = Int(timePart.suffix(2)),
+              local.year == year, local.month == month, local.day == day,
               local.hour == hour, local.minute == minute
         else { return nil }
-        return date
+        let suffix = value.dropFirst(16)
+        guard !suffix.isEmpty else { return date }
+        let secondsText = String(suffix.dropFirst().prefix(2))
+        guard let seconds = Int(secondsText), seconds <= 59 else { return nil }
+        let fractionText = suffix.count > 3 ? String(suffix.dropFirst(4)) : ""
+        let milliseconds = fractionText.isEmpty ? 0 : Int(fractionText.padding(toLength: 3, withPad: "0", startingAt: 0)) ?? 0
+        return date.addingTimeInterval(Double(seconds) + Double(milliseconds) / 1000)
     }
 
     /// 解析 'YYYY-MM-DD'
     static func parseDay(_ value: String?) -> Date? {
-        guard let value, value.count == 10 else { return nil }
-        guard let date = dayFormatter.date(from: value) else { return nil }
+        guard let value, value.range(of: dayPattern, options: .regularExpression) == value.startIndex..<value.endIndex,
+              let date = dayFormatter.date(from: value) else { return nil }
         let parts = value.split(separator: "-")
         guard parts.count == 3, let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else {
             return nil
         }
-        let local = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        let local = businessCalendar.dateComponents([.year, .month, .day], from: date)
         guard local.year == year, local.month == month, local.day == day else { return nil }
         return date
     }
@@ -90,13 +92,13 @@ enum Format {
     static func fmtD(_ value: String?) -> String {
         guard let value, !value.isEmpty else { return "—" }
         guard let date = parseLocal(value) ?? parseDay(value) else { return "—" }
-        let parts = Calendar.current.dateComponents([.month, .day], from: date)
+        let parts = businessCalendar.dateComponents([.month, .day], from: date)
         return "\(parts.month ?? 0)-\(Logic.pad(parts.day ?? 0))"
     }
 
     /// 'YYYY-MM-DDTHH:mm' → 'HH:mm'
     static func fmtHM(_ value: String?) -> String {
-        guard let value, value.count >= 16 else { return "—" }
+        guard let value, parseLocal(value) != nil else { return "—" }
         return String(value[value.index(value.startIndex, offsetBy: 11)..<value.index(value.startIndex, offsetBy: 16)])
     }
 
@@ -139,7 +141,7 @@ enum Format {
     /// 'YYYY-MM-DD' → 星期几（周一为 1）
     static func dowOf(_ value: String) -> String {
         guard let date = parseDay(value) ?? parseLocal(value) else { return "" }
-        let weekday = Calendar.current.component(.weekday, from: date)
+        let weekday = businessCalendar.component(.weekday, from: date)
         return dowNames[(weekday + 5) % 7]
     }
 
@@ -147,9 +149,9 @@ enum Format {
     static func relativeDayLabel(_ value: String, baseDay: String = today()) -> String {
         guard value.count == 10, baseDay.count == 10,
               let target = parseDay(value), let base = parseDay(baseDay) else { return "" }
-        let days = Calendar.current.dateComponents([.day],
-                                                   from: Calendar.current.startOfDay(for: base),
-                                                   to: Calendar.current.startOfDay(for: target)).day ?? 0
+        let days = businessCalendar.dateComponents([.day],
+                                                   from: businessCalendar.startOfDay(for: base),
+                                                   to: businessCalendar.startOfDay(for: target)).day ?? 0
         let relative: String
         switch days {
         case 0: relative = "今天"
@@ -166,19 +168,19 @@ enum Format {
 
     /// 日期加减，返回 'YYYY-MM-DD'
     static func dayOffset(_ days: Int, from date: Date = Date()) -> String {
-        let calendar = Calendar.current
+        let calendar = businessCalendar
         let shifted = calendar.date(byAdding: .day, value: days, to: date) ?? date
         return dayString(shifted)
     }
 
     /// 'YYYY-MM-DDTHH:mm' 加减天数
     static func localOffset(_ days: Int, hourMinute: String, from date: Date = Date()) -> String {
-        let calendar = Calendar.current
+        let calendar = businessCalendar
         let shifted = calendar.date(byAdding: .day, value: days, to: date) ?? date
         let parts = hourMinute.split(separator: ":")
         let hour = parts.first.flatMap { Int($0) } ?? 10
         let minute = parts.count > 1 ? (Int(parts[1]) ?? 0) : 0
-        var components = Calendar.current.dateComponents([.year, .month, .day], from: shifted)
+        var components = businessCalendar.dateComponents([.year, .month, .day], from: shifted)
         components.hour = hour
         components.minute = minute
         let result = calendar.date(from: components) ?? shifted

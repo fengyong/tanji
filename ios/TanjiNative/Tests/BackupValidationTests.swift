@@ -62,6 +62,61 @@ final class BackupValidationTests: XCTestCase {
         }
     }
 
+    func testRejectsNonIntegerJSONNumbers() {
+        for field in ["threshold", "id", "oid", "v"] {
+            let decimal = field == "threshold" ? "15.9" : (field == "oid" ? "1.9" : (field == "v" ? "2.9" : "1.9"))
+            let boolean = field == "threshold" ? "true" : "true"
+            let decimalText: String
+            let booleanText: String
+            switch field {
+            case "threshold":
+                decimalText = minimalBackup.replacingOccurrences(of: "\"threshold\":15", with: "\"threshold\":\(decimal)")
+                booleanText = minimalBackup.replacingOccurrences(of: "\"threshold\":15", with: "\"threshold\":\(boolean)")
+            case "id":
+                decimalText = minimalBackup.replacingOccurrences(of: "\"id\":1,\"store\"", with: "\"id\":\(decimal),\"store\"")
+                booleanText = minimalBackup.replacingOccurrences(of: "\"id\":1,\"store\"", with: "\"id\":\(boolean),\"store\"")
+            case "oid":
+                let payments = "\"payments\":[{\"oid\":1,\"kind\":\"定金\",\"amount\":100,\"at\":\"2026-11-22T10:00\",\"method\":\"微信\"}]"
+                decimalText = minimalBackup.replacingOccurrences(of: "\"payments\":[]", with: payments.replacingOccurrences(of: "\"oid\":1", with: "\"oid\":\(decimal)"))
+                booleanText = minimalBackup.replacingOccurrences(of: "\"payments\":[]", with: payments.replacingOccurrences(of: "\"oid\":1", with: "\"oid\":\(boolean)"))
+            default:
+                decimalText = minimalBackup.replacingOccurrences(of: "\"threshold\":15", with: "\"v\":\(decimal),\"threshold\":15")
+                booleanText = minimalBackup.replacingOccurrences(of: "\"threshold\":15", with: "\"v\":\(boolean),\"threshold\":15")
+            }
+            XCTAssertThrowsError(try BackupValidator.parse(json(decimalText)), "\(field) 小数不能截断成整数")
+            XCTAssertThrowsError(try BackupValidator.parse(json(booleanText)), "\(field) 布尔值不能当整数")
+        }
+    }
+
+    func testRejectsBooleanAsNotifyEnabled() {
+        let text = minimalBackup.replacingOccurrences(of: "\"notifyEnabled\":true", with: "\"notifyEnabled\":1")
+        XCTAssertThrowsError(try BackupValidator.parse(json(text))) { error in
+            XCTAssertEqual(error.localizedDescription, "notifyEnabled 必须是布尔值")
+        }
+    }
+
+    func testRejectsNumericDeliveryFlags() {
+        for field in ["deliverMain", "deliverSub"] {
+            let text = minimalBackup.replacingOccurrences(of: "\"\(field)\":true", with: "\"\(field)\":1")
+            XCTAssertThrowsError(try BackupValidator.parse(json(text)), "\(field) 数字不能静默当成布尔值")
+        }
+    }
+
+    func testRejectsUnsafeAmount() {
+        let text = minimalBackup.replacingOccurrences(of: "\"price\":1600", with: "\"price\":92233720368547760")
+        XCTAssertThrowsError(try BackupValidator.parse(json(text))) { error in
+            XCTAssertEqual(error.localizedDescription, "第 1 笔订单的总价或定金不合法")
+        }
+    }
+
+    func testNotifyPresenceIsRecorded() throws {
+        let present = try BackupValidator.parseDetailed(json(minimalBackup))
+        XCTAssertTrue(present.hasNotifyEnabled)
+        let missingText = minimalBackup.replacingOccurrences(of: "\"notifyEnabled\":true,", with: "")
+        let missing = try BackupValidator.parseDetailed(json(missingText))
+        XCTAssertFalse(missing.hasNotifyEnabled)
+    }
+
     func testRejectsDuplicateOrderId() {
         let text = minimalBackup.replacingOccurrences(
             of: "\"orders\":[{\"id\":1",
@@ -291,11 +346,25 @@ final class BackupValidationTests: XCTestCase {
         let source = AppData(
             orders: [SampleOrder.make(id: 7, store: "麓野日料", price: 1600, deposit: 500,
                                       depositPaidAt: "2026-11-20T10:00")],
-            payments: [Payment(oid: 7, kind: "定金", amount: 400, at: "2026-11-20T10:00", method: "微信", note: nil)],
+            payments: [Payment(oid: 7, kind: "定金", amount: 600, at: "2026-11-20T10:00", method: "微信", note: nil)],
             threshold: 15, notifyEnabled: true, accounts: [], providers: [])
         XCTAssertThrowsError(try BackupService.verifyPaymentsConsistency(source)) { error in
             XCTAssertTrue(error.localizedDescription.contains("流水与已收状态不一致"))
         }
+    }
+
+    func testImportAcceptsPartialPayments() throws {
+        let source = AppData(
+            orders: [SampleOrder.make(id: 7, store: "麓野日料", price: 1600, deposit: 500,
+                                      depositPaidAt: "2026-11-20T10:00")],
+            payments: [Payment(oid: 7, kind: "定金", amount: 500, at: "2026-11-20T10:00", method: "微信", note: nil),
+                       Payment(oid: 7, kind: "尾款", amount: 400, at: "2026-11-21T10:00", method: "支付宝", note: nil),
+                       Payment(oid: 7, kind: "尾款", amount: 300, at: "2026-11-22T10:00", method: "支付宝", note: nil)],
+            threshold: 15, notifyEnabled: true, accounts: [], providers: [])
+        try BackupService.verifyPaymentsConsistency(source)
+        XCTAssertEqual(Logic.unFin(source.orders[0], payments: source.payments), 400)
+        XCTAssertEqual(Logic.owedOf(source.orders[0], payments: source.payments), 400)
+        XCTAssertFalse(Logic.hasReceipt(source.orders[0], kind: "尾款", payments: source.payments))
     }
 
     // MARK: - 勋章门槛与账号等级

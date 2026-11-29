@@ -22,7 +22,7 @@ struct ExpectPayView: View {
         self.order = order
         self.onSaved = onSaved
         let parsed = order.expectPayAt.flatMap { Format.parseLocal($0) ?? Format.parseDay($0) }
-        _day = State(initialValue: parsed ?? Calendar.current.startOfDay(for: Date()))
+        _day = State(initialValue: parsed ?? Format.businessCalendar.startOfDay(for: Date()))
         _errorText = State(initialValue: nil)
     }
 
@@ -116,7 +116,7 @@ struct ExpectPayView: View {
             PayFlowLayout(spacing: 8) {
                 ForEach(Self.quickOffsets, id: \.self) { offset in
                     Button {
-                        day = Calendar.current.date(byAdding: .day, value: offset, to: Date()) ?? Date()
+                        day = Format.businessCalendar.date(byAdding: .day, value: offset, to: Date()) ?? Date()
                     } label: {
                         Text(Self.quickTitle(offset))
                             .font(Theme.body(11.5, weight: .bold))

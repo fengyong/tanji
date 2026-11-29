@@ -27,6 +27,9 @@ struct AccountFormView: View {
     @State private var level: AccountLevel
     /// 新建账号的默认标识色是否已按账号数取过（避免覆盖用户手选）。
     @State private var didApplyDefaultColor = false
+    @State private var avatarGeneration = 0
+    @State private var processingAvatar = false
+    @State private var saving = false
 
     private var isEditing: Bool { account != nil }
 
@@ -88,6 +91,7 @@ struct AccountFormView: View {
                             save()
                         }
                         .accessibilityIdentifier("account.save")
+                        .disabled(processingAvatar || saving)
                         .padding(.top, 18)
                         if isEditing {
                             GhostButton(title: "删除账号", systemImage: "trash", tint: Theme.red) {
@@ -151,14 +155,17 @@ struct AccountFormView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 9) {
                     PhotosPicker(selection: $pickerItem, matching: .images, photoLibrary: .shared()) {
-                        Text("从相册选图")
+                        Text(processingAvatar ? "正在处理头像…" : "从相册选图")
                             .font(Theme.body(12.5, weight: .semibold))
                             .foregroundStyle(Theme.brandInk)
                             .padding(.horizontal, 13)
                             .padding(.vertical, 9)
                             .background(Theme.brandSoft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                     }
+                    .disabled(processingAvatar)
                     Button {
+                        avatarGeneration += 1
+                        processingAvatar = false
                         avatar = nil
                     } label: {
                         Text("移除头像")
@@ -205,15 +212,24 @@ struct AccountFormView: View {
 
     /// 选完图 → 压缩成头像 dataURL。
     private func loadAvatar(from item: PhotosPickerItem) {
+        avatarGeneration += 1
+        let generation = avatarGeneration
+        processingAvatar = true
         Task {
             guard let data = try? await item.loadTransferable(type: Data.self),
                   let image = UIImage(data: data),
                   let encoded = ImageTools.avatarDataURL(from: image) else {
-                model.showToast("这张图不能用，换一张试试")
+                await MainActor.run {
+                    guard generation == avatarGeneration else { return }
+                    processingAvatar = false
+                    model.showToast("这张图不能用，换一张试试")
+                }
                 return
             }
             await MainActor.run {
+                guard generation == avatarGeneration else { return }
                 avatar = encoded
+                processingAvatar = false
             }
         }
     }
@@ -289,6 +305,7 @@ struct AccountFormView: View {
     // MARK: - 保存 / 删除
 
     private func save() {
+        guard !processingAvatar, !saving else { return }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
             errorText = "请填写昵称"
@@ -303,8 +320,14 @@ struct AccountFormView: View {
                              avatar: avatar,
                              createdAt: account?.createdAt ?? Logic.nowString(),
                              level: level.rawValue)
+        saving = true
         Task {
-            await model.upsertAccount(target)
+            let ok = await model.upsertAccount(target)
+            saving = false
+            guard ok else {
+                errorText = "保存失败，修改仍保留在当前页面，请勿关闭并重试。"
+                return
+            }
             model.showToast(isEditing ? "已保存账号" : "已添加账号")
             dismiss()
             onSaved?()
@@ -320,7 +343,11 @@ struct AccountFormView: View {
     private func delete() {
         guard let account else { return }
         Task {
-            await model.deleteAccount(account.id)
+            let ok = await model.deleteAccount(account.id)
+            guard ok else {
+                errorText = "删除失败，账号仍保留，请勿关闭并重试。"
+                return
+            }
             model.showToast("已删除账号")
             dismiss()
             onSaved?()

@@ -494,7 +494,8 @@ private struct PayOrderCard: View {
 
                 VStack(alignment: .trailing, spacing: 7) {
                     MoneyText(value: due.amount, masked: masked, font: Theme.body(15, weight: .heavy))
-                    PayCollectButton(title: due.kind == "定金" ? "收定金" : "收尾款", action: onCollect)
+                    PayCollectButton(title: due.kind == "定金" ? "收定金" : "收尾款",
+                                     identifier: "pay.collect.\(order.id)", action: onCollect)
                 }
             }
 
@@ -538,6 +539,7 @@ private struct PayOrderCard: View {
 /// 行内收款按钮（对应 Web 版 .mini-btn.green）。
 private struct PayCollectButton: View {
     let title: String
+    let identifier: String
     let action: () -> Void
 
     var body: some View {
@@ -550,6 +552,7 @@ private struct PayCollectButton: View {
                 .background(Theme.greenSoft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
     }
 }
 

@@ -152,9 +152,52 @@ final class DataStoreTests: XCTestCase {
         let accounts = try db.query("SELECT COUNT(*) AS c FROM accounts WHERE mode=?", [.text("work")])
         XCTAssertEqual(accounts.first?["c"]?.intValue, 1)
         let settings = try db.query("SELECT COUNT(*) AS c FROM settings WHERE scope=?", [.text("work")])
-        XCTAssertEqual(settings.first?["c"]?.intValue, 1)
+        XCTAssertEqual(settings.first?["c"]?.intValue, 5, "快照与四行可独立恢复的设置")
         let columns = try db.query("PRAGMA table_info(orders)")
         XCTAssertEqual(columns.count, 30, "orders 表列数要与写入语句一致")
+    }
+
+    func testCorruptSnapshotsRecoverRowsWithoutOverwritingThem() throws {
+        let store = makeStore()
+        var content = sampleContent()
+        content.medalRules = MedalRules(busyOrders: 4, salesAmount: 1200, hotOrders: 6, aceAmount: 3200)
+        try store.persist(Snapshot(content: content, revision: 1, savedAt: Format.isoString(),
+                                   mode: DataSpace.work.rawValue), mode: .work)
+        let db = try SQLiteDatabase(path: store.databaseURL.path)
+        try db.execute("UPDATE settings SET value=? WHERE scope='work' AND key='json'", [.text("{broken")])
+        defaults.set("{broken", forKey: "tanji_v3_work_json")
+
+        let loaded = try store.loadSnapshot(mode: .work)
+        XCTAssertTrue(loaded.uncertain)
+        let recovered = try XCTUnwrap(loaded.snapshot)
+        XCTAssertEqual(recovered.revision, 0)
+        XCTAssertEqual(recovered.content.orders.count, 2)
+        XCTAssertEqual(recovered.content.orders[0].store, "麓野日料")
+        XCTAssertEqual(recovered.content.threshold, 30)
+        XCTAssertFalse(recovered.content.notifyEnabled)
+        XCTAssertEqual(recovered.content.providers, ["蜂向", "小爱"])
+        XCTAssertEqual(recovered.content.medalRules, content.medalRules)
+        let rows = try db.query("SELECT COUNT(*) AS c FROM orders WHERE mode='work'")
+        XCTAssertEqual(rows.first?["c"]?.intValue, 2, "读取恢复不能删除规范化原行")
+    }
+
+    func testOneCorruptMirrorKeepsValidSnapshotButMarksItUncertain() throws {
+        let store = makeStore()
+        try store.persist(Snapshot(content: sampleContent(), revision: 8, savedAt: Format.isoString(),
+                                   mode: DataSpace.work.rawValue), mode: .work)
+        defaults.set("not json", forKey: "tanji_v3_work_json")
+
+        let loaded = try store.loadSnapshot(mode: .work)
+        XCTAssertTrue(loaded.uncertain)
+        XCTAssertEqual(try XCTUnwrap(loaded.snapshot).revision, 8)
+        XCTAssertEqual(try XCTUnwrap(loaded.snapshot).content.orders.count, 2)
+    }
+
+    func testMissingSnapshotsAndRowsAreLegitimateEmptySpace() throws {
+        let store = makeStore()
+        let loaded = try store.loadSnapshot(mode: .work)
+        XCTAssertNil(loaded.snapshot)
+        XCTAssertFalse(loaded.uncertain)
     }
 
     /// 老库升级：accounts 表是后加 `level` 列的，旧库没有这一列。

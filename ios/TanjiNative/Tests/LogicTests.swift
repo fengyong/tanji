@@ -50,6 +50,27 @@ final class LogicTests: XCTestCase {
                        "收定金后仍欠尾款 800")
     }
 
+    func testPartialPaymentsReduceRemainingAmount() {
+        let order = SampleOrder.make(price: 1000, deposit: 200, depositPaidAt: "2026-11-01T10:00")
+        let payments = [Payment(oid: 1, kind: "定金", amount: 200, at: "2026-11-01T10:00", method: "微信", note: nil),
+                        Payment(oid: 1, kind: "尾款", amount: 300, at: "2026-11-02T10:00", method: "微信", note: nil)]
+        XCTAssertEqual(Logic.unDep(order, payments: payments), 0)
+        XCTAssertEqual(Logic.unFin(order, payments: payments), 500)
+        XCTAssertEqual(Logic.owedOf(order, payments: payments), 500)
+        XCTAssertEqual(Logic.payOf(order, payments: payments), "待尾款")
+        XCTAssertFalse(Logic.hasReceipt(order, kind: "尾款", payments: payments))
+
+        let completed = payments + [Payment(oid: 1, kind: "尾款", amount: 500, at: "2026-11-03T10:00", method: "微信", note: nil)]
+        XCTAssertEqual(Logic.unFin(order, payments: completed), 0)
+        XCTAssertEqual(Logic.payOf(order, payments: completed), "已结清")
+        XCTAssertTrue(Logic.hasReceipt(order, kind: "尾款", payments: completed))
+
+        let staleMarker = SampleOrder.make(price: 1000, deposit: 200, depositPaidAt: "2026-11-01T10:00",
+                                           finalPaidAt: "2026-11-02T10:00")
+        XCTAssertFalse(Logic.hasReceipt(staleMarker, kind: "尾款", payments: payments), "部分流水优先于旧的已收标记")
+        XCTAssertEqual(Logic.unFin(staleMarker, payments: payments), 500)
+    }
+
     func testOverdue() {
         let today = Format.parseLocal("2026-11-10T09:00")!
         XCTAssertEqual(Logic.overdueDays(SampleOrder.make(), payments: [], today: today), 9)
@@ -177,10 +198,24 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(money?.final, 80_000)
     }
 
+    func testMoneyRejectsCentsBeyondInt64() {
+        XCTAssertNil(Logic.moneyCents(Double(Int64.max) / 100), "边界值不能被 Double 舍入成 Int64 溢出值")
+        XCTAssertNil(Logic.moneyCents(Double.greatestFiniteMagnitude))
+        XCTAssertFalse(Logic.isMoneyAmount(Double(Int64.max) / 100))
+        XCTAssertTrue(Logic.isMoneyAmount(12.34))
+        XCTAssertFalse(Logic.isMoneyAmount(12.345))
+    }
+
     // MARK: - 时间串校验
 
     func testValidDateTime() {
         XCTAssertTrue(Logic.validDateTime("2026-11-01T10:00"))
+        XCTAssertTrue(Logic.validDateTime("2026-11-01T10:00:59"))
+        XCTAssertTrue(Logic.validDateTime("2026-11-01T10:00:59.123"))
+        XCTAssertFalse(Logic.validDateTime("2026-11-01T10:00junk"), "后缀必须完整匹配，不能只读前 16 字符")
+        XCTAssertFalse(Logic.validDateTime("2026-11-01T10:00:60"), "闰秒不接受")
+        XCTAssertFalse(Logic.validDateTime("2026-11-01T10:00:00.1234"), "毫秒最多三位")
+        XCTAssertFalse(Logic.validDateTime(" 2026-11-01T10:00"))
         XCTAssertFalse(Logic.validDateTime("2026-02-30T10:00"), "非法日期要挡掉")
         XCTAssertFalse(Logic.validDateTime("2026-11-01"))
         XCTAssertFalse(Logic.validDateTime(""))

@@ -179,19 +179,46 @@ final class DataStore {
                                         "expect_pay_at", "created_at", "updated_at"]
 
     /// 读取某个数据空间的快照：SQLite 与第二副本按修订号取新。
+    /// 两份快照都不可用时，退回规范化行并标记存疑，禁止空快照覆盖原数据。
     func loadSnapshot(mode: DataSpace) throws -> LoadedSnapshot {
         try open()
         var sources: [Snapshot] = []
-        if let raw = try settingValue(scope: mode.rawValue, key: "json"),
-           let snapshot = decodeSnapshot(raw) {
-            sources.append(snapshot)
+        var uncertain = false
+        do {
+            if let raw = try settingValue(scope: mode.rawValue, key: "json") {
+                if let snapshot = decodeSnapshot(raw) {
+                    sources.append(snapshot)
+                } else {
+                    uncertain = true
+                }
+            }
+        } catch {
+            uncertain = true
         }
-        if let mirror = decodeSnapshot(defaults.string(forKey: mirrorKey(mode))) {
-            sources.append(mirror)
+        if let mirrorRaw = defaults.string(forKey: mirrorKey(mode)) {
+            if let snapshot = decodeSnapshot(mirrorRaw) {
+                sources.append(snapshot)
+            } else {
+                uncertain = true
+            }
         }
-        guard !sources.isEmpty else { return LoadedSnapshot(snapshot: nil, uncertain: false) }
-        let best = sources.max { $0.revision < $1.revision } ?? sources[0]
-        return LoadedSnapshot(snapshot: best, uncertain: false)
+        if !sources.isEmpty {
+            let best = sources.max { $0.revision < $1.revision } ?? sources[0]
+            return LoadedSnapshot(snapshot: best, uncertain: uncertain)
+        }
+        do {
+            let content = try readRows(mode: mode)
+            if !content.orders.isEmpty || !content.payments.isEmpty || !content.accounts.isEmpty {
+                let recovered = Snapshot(content: content,
+                                         revision: 0,
+                                         savedAt: Format.isoString(),
+                                         mode: mode.rawValue)
+                return LoadedSnapshot(snapshot: recovered, uncertain: true)
+            }
+        } catch {
+            uncertain = true
+        }
+        return LoadedSnapshot(snapshot: nil, uncertain: uncertain)
     }
 
     /// 写入快照：SQLite 为主副本，同时写一份 UserDefaults 镜像。
@@ -231,6 +258,19 @@ final class DataStore {
             if let text = String(data: document, encoding: .utf8) {
                 try db.execute("INSERT OR REPLACE INTO settings (scope,key,value) VALUES (?,?,?)",
                                [.text(mode.rawValue), .text("json"), .text(text)])
+                try db.execute("INSERT OR REPLACE INTO settings (scope,key,value) VALUES (?,?,?)",
+                               [.text(mode.rawValue), .text("threshold"), .text(String(snapshot.content.threshold))])
+                try db.execute("INSERT OR REPLACE INTO settings (scope,key,value) VALUES (?,?,?)",
+                               [.text(mode.rawValue), .text("notifyEnabled"), .text(snapshot.content.notifyEnabled ? "1" : "0")])
+                if let providersText = String(data: try encoder.encode(snapshot.content.providers), encoding: .utf8) {
+                    try db.execute("INSERT OR REPLACE INTO settings (scope,key,value) VALUES (?,?,?)",
+                                   [.text(mode.rawValue), .text("providers"), .text(providersText)])
+                }
+                if let rules = snapshot.content.medalRules,
+                   let rulesText = String(data: try encoder.encode(rules), encoding: .utf8) {
+                    try db.execute("INSERT OR REPLACE INTO settings (scope,key,value) VALUES (?,?,?)",
+                                   [.text(mode.rawValue), .text("medalRules"), .text(rulesText)])
+                }
                 if let previous = snapshot.previous,
                    let previousText = String(data: try encoder.encode(previous), encoding: .utf8) {
                     try db.execute("INSERT OR REPLACE INTO settings (scope,key,value) VALUES (?,?,?)",
@@ -410,12 +450,20 @@ final class DataStore {
                                     level: row["level"]?.stringValue))
         }
         let threshold = Int(try settingValue(scope: mode.rawValue, key: "threshold") ?? "") ?? 15
+        let notifyEnabled = (try settingValue(scope: mode.rawValue, key: "notifyEnabled")).map { $0 == "1" } ?? true
+        let providers = (try settingValue(scope: mode.rawValue, key: "providers"))
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
+        let medalRules = (try settingValue(scope: mode.rawValue, key: "medalRules"))
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode(MedalRules.self, from: $0) } ?? .standard
         return SnapshotContent(orders: orders,
                                payments: payments,
                                threshold: threshold,
-                               notifyEnabled: true,
+                               notifyEnabled: notifyEnabled,
                                accounts: accounts,
-                               providers: [])
+                               providers: providers,
+                               medalRules: medalRules)
     }
 }
 

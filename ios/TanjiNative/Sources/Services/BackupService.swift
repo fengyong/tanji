@@ -147,6 +147,10 @@ enum BackupService {
 
     /// 读取用户选中的备份文件并校验（不落库）。
     static func loadImport(from url: URL, fallbackMedalRules: MedalRules = .standard) throws -> AppData {
+        try loadImportDetailed(from: url, fallbackMedalRules: fallbackMedalRules).data
+    }
+
+    static func loadImportDetailed(from url: URL, fallbackMedalRules: MedalRules = .standard) throws -> ParsedBackup {
         let scoped = url.startAccessingSecurityScopedResource()
         defer {
             if scoped { url.stopAccessingSecurityScopedResource() }
@@ -162,24 +166,34 @@ enum BackupService {
         if !parsed.hasMedalRules {
             parsed.data.medalRules = fallbackMedalRules
         }
-        return parsed.data
+        return parsed
     }
 
-    /// 导入前的流水一致性自检：流水金额必须与订单的已收状态对得上。
+    /// 导入前的流水一致性自检：每期流水可分批，但总额不能超过应收，也不能出现零/负金额。
     static func verifyPaymentsConsistency(_ state: AppData) throws {
         for order in state.orders {
-            let checks: [(kind: String, expected: Double, paid: Bool)] = [
-                ("定金", order.deposit, !(order.depositPaidAt?.isEmpty ?? true)),
-                ("尾款", order.price - order.deposit, !(order.finalPaidAt?.isEmpty ?? true))
+            let checks: [(kind: String, expected: Double)] = [
+                ("定金", order.deposit),
+                ("尾款", order.price - order.deposit)
             ]
             for check in checks {
                 let entries = state.payments.filter { $0.oid == order.id && $0.kind == check.kind }
-                let total = entries.reduce(0) { $0 + ($1.amount * 100).rounded() }
-                let recorded = check.paid ? (check.expected * 100).rounded() : 0
-                let mismatch = entries.count > 1
-                    || (!entries.isEmpty && !check.paid)
-                    || total != recorded
-                if mismatch {
+                if entries.isEmpty { continue }
+                var total = 0
+                var invalid = false
+                for entry in entries {
+                    guard let cents = Logic.moneyCents(entry.amount), cents > 0 else {
+                        invalid = true
+                        break
+                    }
+                    let (sum, overflow) = total.addingReportingOverflow(cents)
+                    if overflow {
+                        invalid = true
+                        break
+                    }
+                    total = sum
+                }
+                guard !invalid, let expected = Logic.moneyCents(check.expected), total <= expected else {
                     throw BackupError.invalid("订单「\(order.store)」的\(check.kind)流水与已收状态不一致，请先核对备份")
                 }
             }

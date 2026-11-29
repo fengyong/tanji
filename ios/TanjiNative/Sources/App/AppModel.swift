@@ -13,6 +13,14 @@ enum AppTab: Int, Hashable {
     case stats
 }
 
+enum AppModelError: LocalizedError {
+    case saveFailed
+
+    var errorDescription: String? {
+        "保存失败，请勿关闭当前页面并重试。"
+    }
+}
+
 /// 全局状态中枢：数据装载、保存、替换、切换数据空间，以及各页筛选条件。
 ///
 /// 数据流与 Web 版一致：任何改动先改内存，再整体落一份快照（SQLite + 第二副本）。
@@ -25,6 +33,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var mode: DataSpace = .work
     @Published private(set) var ready = false
     @Published private(set) var busy = false
+    /// 快照损坏或存储读取失败时暂停写入，避免用空数据覆盖原行。
+    @Published private(set) var writeProtected = false
     /// 存储状态横幅文案（为空表示一切正常）
     @Published var status: String?
     /// 顶部轻提示
@@ -70,7 +80,13 @@ final class AppModel: ObservableObject {
     @Published var selectedTab: AppTab = .home
 
     /// 金额隐私（原生端只能经 Face ID 切换）
-    @Published var privacyHidden = false
+    @Published var privacyHidden = true
+    @Published private(set) var privacyReady = false
+
+    func finishPrivacyRestore(hidden: Bool) {
+        privacyHidden = hidden
+        privacyReady = true
+    }
     /// 全局账号筛选：nil = 全部
     @Published var accountFilter: Int?
     @Published var orderQuery = ""
@@ -84,7 +100,7 @@ final class AppModel: ObservableObject {
     private let store: DataStore
     private var revision: Int64 = 0
     private var restorePoint: SnapshotContent?
-    private var saveTask: Task<Void, Never>?
+    private var saveTask: Task<Bool, Never>?
 
     init(store: DataStore = .shared) {
         self.store = store
@@ -102,15 +118,27 @@ final class AppModel: ObservableObject {
         do {
             try store.open()
         } catch {
+            writeProtected = true
             status = "本机数据读取失败，已暂停写入以保护原数据。请重试，或先导出替换前备份留存。"
             ready = true
             return
         }
-        let work = (try? store.loadSnapshot(mode: .work)) ?? LoadedSnapshot(snapshot: nil, uncertain: false)
-        let demo = (try? store.loadSnapshot(mode: .demo)) ?? LoadedSnapshot(snapshot: nil, uncertain: false)
+        let work: LoadedSnapshot
+        let demo: LoadedSnapshot
+        do {
+            work = try store.loadSnapshot(mode: .work)
+        } catch {
+            work = LoadedSnapshot(snapshot: nil, uncertain: true)
+        }
+        do {
+            demo = try store.loadSnapshot(mode: .demo)
+        } catch {
+            demo = LoadedSnapshot(snapshot: nil, uncertain: true)
+        }
         let remembered = store.rememberedMode()
         let selected = remembered ?? (work.snapshot != nil ? .work : .demo)
-        let snapshot = selected == .work ? work.snapshot : demo.snapshot
+        let loaded = selected == .work ? work : demo
+        let snapshot = loaded.snapshot
         mode = selected
         if let snapshot {
             data = snapshot.payload.data
@@ -119,8 +147,12 @@ final class AppModel: ObservableObject {
         } else {
             data = selected == .work ? AppData() : DemoSeed.seed()
         }
+        writeProtected = loaded.uncertain
         ready = true
-        if data.orders.isEmpty && data.payments.isEmpty && snapshot == nil && selected == .work {
+        if writeProtected {
+            status = "本机快照读取异常，已暂停写入以保护原数据。若已显示恢复数据，请先导出 JSON 备份留存。"
+        }
+        if data.orders.isEmpty && data.payments.isEmpty && snapshot == nil && selected == .work && !writeProtected {
             await save()
         }
     }
@@ -128,8 +160,24 @@ final class AppModel: ObservableObject {
     // MARK: - 保存
 
     /// 落一份快照（SQLite 主副本 + UserDefaults 第二副本）。
-    func save() async {
-        guard ready, !busy else { return }
+    /// 并发保存会串行重试最新内存状态；失败时返回 false，调用方不得提示成功。
+    @discardableResult
+    func save() async -> Bool {
+        guard ready, !writeProtected else { return false }
+        while let task = saveTask {
+            await task.value
+        }
+        guard ready, !writeProtected, !busy else { return false }
+        let task = Task { [weak self] in
+            guard let self else { return false }
+            defer { self.saveTask = nil }
+            return await self.performSave()
+        }
+        saveTask = task
+        return await task.value
+    }
+
+    private func performSave() async -> Bool {
         busy = true
         defer { busy = false }
         status = "正在保存…"
@@ -142,15 +190,23 @@ final class AppModel: ObservableObject {
         do {
             try store.persist(snapshot, mode: mode)
             status = nil
+            await syncNotifications()
+            return true
         } catch {
             status = "保存失败：改动仅在当前页面，请勿关闭，先导出 JSON 备份再重试。"
+            return false
         }
+    }
+
+    func syncNotifications() async {
+        await Notifications.reconcile(orders: orders, payments: payments, threshold: threshold,
+                                      notifyEnabled: data.notifyEnabled, mode: mode)
     }
 
     /// 整体替换数据（导入、清空、恢复）。替换前自动留一份恢复点。
     @discardableResult
     func replaceData(_ newData: AppData, keepNotifyEnabled: Bool = false) async -> Bool {
-        guard ready, !busy else { return false }
+        guard ready, !busy, !writeProtected else { return false }
         busy = true
         defer { busy = false }
         var payload = newData
@@ -177,6 +233,7 @@ final class AppModel: ObservableObject {
         data = payload
         status = nil
         resetFilters()
+        await syncNotifications()
         return true
     }
 
@@ -192,32 +249,36 @@ final class AppModel: ObservableObject {
     func checkpointPayload() -> AppData? { restorePoint?.data }
 
     /// 切换数据空间：两套数据独立保存，切换不会覆盖另一套。
-    func switchMode(_ target: DataSpace) async {
-        guard target != mode, !busy else { return }
+    @discardableResult
+    func switchMode(_ target: DataSpace) async -> Bool {
+        guard target != mode else { return true }
+        guard await save() else { return false }
         busy = true
         defer { busy = false }
         do {
             try store.open()
-            let current = (try? store.loadSnapshot(mode: mode)) ?? LoadedSnapshot(snapshot: nil, uncertain: false)
-            if let snapshot = current.snapshot {
-                revision = max(revision, snapshot.revision)
-                restorePoint = snapshot.previous
-            }
+            let targetSnapshot = try store.loadSnapshot(mode: target)
             store.rememberMode(target)
-            let targetSnapshot = (try? store.loadSnapshot(mode: target)) ?? LoadedSnapshot(snapshot: nil, uncertain: false)
             mode = target
+            writeProtected = targetSnapshot.uncertain
             if let snapshot = targetSnapshot.snapshot {
                 data = snapshot.payload.data
                 revision = snapshot.revision
                 restorePoint = snapshot.previous
             } else {
                 data = target == .work ? AppData() : DemoSeed.seed()
+                revision = 0
                 restorePoint = nil
             }
             resetFilters()
-            status = nil
+            status = writeProtected
+                ? "目标空间快照读取异常，已暂停写入以保护原数据。请先导出 JSON 备份留存。"
+                : nil
+            await syncNotifications()
+            return true
         } catch {
             status = "目标数据读取失败，未切换或覆盖数据。"
+            return false
         }
     }
 
@@ -261,7 +322,7 @@ final class AppModel: ObservableObject {
         return data.payments.filter { ids.contains($0.oid) }
     }
 
-    var isMultiAccount: Bool { data.accounts.count >= 2 }
+    var isMultiAccount: Bool { data.accounts.count >= 2 || accountFilter != nil }
 
     func account(_ id: Int?) -> Account? {
         guard let id else { return nil }
@@ -286,16 +347,17 @@ final class AppModel: ObservableObject {
     /// 保存勋章门槛：全账号共用一套标准，改完历史日期立即按新门槛重判。
     func setMedalRules(_ rules: MedalRules) async throws {
         data.medalRules = try Logic.validateMedalRules(rules)
-        await save()
+        guard await save() else { throw AppModelError.saveFailed }
     }
 
-    func upsertAccount(_ account: Account) async {
+    @discardableResult
+    func upsertAccount(_ account: Account) async -> Bool {
         if let index = data.accounts.firstIndex(where: { $0.id == account.id }) {
             data.accounts[index] = account
         } else {
             data.accounts.append(account)
         }
-        await save()
+        return await save()
     }
 
     func nextAccountId() -> Int {
@@ -303,13 +365,14 @@ final class AppModel: ObservableObject {
     }
 
     /// 删除账号：其名下订单变为「未指定」。
-    func deleteAccount(_ id: Int) async {
+    @discardableResult
+    func deleteAccount(_ id: Int) async -> Bool {
         data.accounts.removeAll { $0.id == id }
         for index in data.orders.indices where data.orders[index].accountId == id {
             data.orders[index].accountId = nil
         }
         if accountFilter == id { accountFilter = nil }
-        await save()
+        return await save()
     }
 
     /// 批量改挂：把未指定账号的订单全部挂到某个账号。
@@ -326,13 +389,14 @@ final class AppModel: ObservableObject {
         (data.orders.map(\.id).max() ?? 0) + 1
     }
 
-    func saveOrder(_ order: Order) async {
+    @discardableResult
+    func saveOrder(_ order: Order) async -> Bool {
         if let index = data.orders.firstIndex(where: { $0.id == order.id }) {
             data.orders[index] = order
         } else {
             data.orders.append(order)
         }
-        await save()
+        return await save()
     }
 
     func deleteOrder(_ id: Int) async {
@@ -361,7 +425,6 @@ final class AppModel: ObservableObject {
     /// 收/退定金与尾款：写流水并同步已收状态字段。
     func toggleReceipt(orderId: Int, kind: String) async {
         guard let order = self.order(orderId) else { return }
-        let spec = Logic.paymentSpec(kind)
         let received = Logic.hasReceipt(order, kind: kind, payments: data.payments)
         guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return }
         if received {
@@ -371,39 +434,47 @@ final class AppModel: ObservableObject {
             default: data.orders[index].finalPaidAt = nil
             }
         } else {
-            let amount: Double
-            switch kind {
-            case "定金": amount = order.deposit
-            default: amount = Format.round2(order.price - order.deposit)
-            }
+            let amount = kind == "定金" ? Logic.unDep(order, payments: data.payments) : Logic.unFin(order, payments: data.payments)
+            guard amount > 0 else { return }
+            let stamp = Logic.nowString()
             data.payments.append(Payment(oid: orderId,
                                          kind: kind,
                                          amount: amount,
-                                         at: Logic.nowString(),
+                                         at: stamp,
                                          method: order.settleVia == "douyin" ? "抖音商单" : "微信",
                                          note: nil))
-            switch kind {
-            case "定金": data.orders[index].depositPaidAt = Logic.nowString()
-            default: data.orders[index].finalPaidAt = Logic.nowString()
-            }
         }
-        _ = spec
+        syncReceiptMarkers(orderId: orderId)
         await save()
     }
 
     /// 记一笔收款（金额可与订单默认不同）。
-    func addPayment(_ payment: Payment) async {
+    @discardableResult
+    func addPayment(_ payment: Payment) async -> Bool {
         data.payments.append(payment)
-        if let index = data.orders.firstIndex(where: { $0.id == payment.oid }) {
-            if payment.kind == "定金" { data.orders[index].depositPaidAt = payment.at }
-            if payment.kind == "尾款" { data.orders[index].finalPaidAt = payment.at }
+        syncReceiptMarkers(orderId: payment.oid)
+        if payment.kind == "尾款", let index = data.orders.firstIndex(where: { $0.id == payment.oid }),
+           Logic.unFin(data.orders[index], payments: data.payments) <= 0 {
+            data.orders[index].remindAt = nil
         }
-        await save()
+        return await save()
     }
 
     func deletePayment(_ payment: Payment) async {
         data.payments.removeAll { $0.id == payment.id }
+        syncReceiptMarkers(orderId: payment.oid)
         await save()
+    }
+
+    private func syncReceiptMarkers(orderId: Int) {
+        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return }
+        let order = data.orders[index]
+        let depositAt = data.payments.filter { $0.oid == orderId && $0.kind == "定金" }.map(\.at).max()
+        let finalAt = data.payments.filter { $0.oid == orderId && $0.kind == "尾款" }.map(\.at).max()
+        data.orders[index].depositPaidAt = Logic.hasReceipt(order, kind: "定金", payments: data.payments)
+            ? (depositAt ?? order.depositPaidAt) : nil
+        data.orders[index].finalPaidAt = Logic.hasReceipt(order, kind: "尾款", payments: data.payments)
+            ? (finalAt ?? order.finalPaidAt) : nil
     }
 
     /// 催收备忘：设几天后再提醒。
@@ -457,16 +528,18 @@ final class AppModel: ObservableObject {
 
     // MARK: - 设置
 
-    func changeThreshold(_ delta: Int) async {
+    @discardableResult
+    func changeThreshold(_ delta: Int) async -> Bool {
         let next = data.threshold + delta
-        guard [7, 15, 30, 45].contains(next) else { return }
+        guard [7, 15, 30, 45].contains(next) else { return false }
         data.threshold = next
-        await save()
+        return await save()
     }
 
-    func setNotifyEnabled(_ enabled: Bool) async {
+    @discardableResult
+    func setNotifyEnabled(_ enabled: Bool) async -> Bool {
         data.notifyEnabled = enabled
-        await save()
+        return await save()
     }
 
     /// 新增服务商预设（去重）。

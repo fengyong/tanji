@@ -18,7 +18,7 @@ struct StatsView: View {
 
     /// 图表的日期序列：本月 1 日至今，或近 N 天
     private var days: [String] {
-        let calendar = Calendar.current
+        let calendar = Format.businessCalendar
         let now = Date()
         if model.statsPeriod == "M" {
             let start = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) ?? now

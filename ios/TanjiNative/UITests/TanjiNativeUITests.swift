@@ -99,6 +99,32 @@ final class TanjiNativeUITests: XCTestCase {
         XCTAssertTrue(opened, "订单详情应打开并给出推进动作按钮")
     }
 
+    func testPrivacyModeDoesNotLeakAmountsIntoPaymentFormOrChart() {
+        app.terminate()
+        app.launchArguments = ["-tanji-reset", "-tanji-privacy-hidden"]
+        app.launch()
+
+        tabBarButton("收款").tap()
+        let collect = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "pay.collect.")
+        ).firstMatch
+        XCTAssertTrue(collect.waitForExistence(timeout: 8), "演示数据应有待收款订单")
+        collect.tap()
+
+        let amount = app.textFields["payment.amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 6))
+        XCTAssertFalse(amount.isEnabled)
+        let amountValue = (amount.value as? String) ?? ""
+        XCTAssertTrue(["", "¥✱✱✱"].contains(amountValue), "隐藏时输入框不能绑定真实待收金额")
+        XCTAssertTrue(app.staticTexts["¥✱✱✱"].waitForExistence(timeout: 3), "收款弹层金额必须打码")
+        XCTAssertFalse(button(containing: "确认收款").isEnabled)
+
+        app.buttons["关闭"].firstMatch.tap()
+        tabBarButton("统计").tap()
+        let masked = app.staticTexts.matching(NSPredicate(format: "label == %@", "¥✱✱✱")).firstMatch
+        XCTAssertTrue(masked.waitForExistence(timeout: 6), "统计图及摘要金额必须打码")
+    }
+
     func testSettingsExportsBackup() {
         tabBarButton("统计").tap()
         let gear = app.buttons["打开设置"].firstMatch
@@ -112,9 +138,7 @@ final class TanjiNativeUITests: XCTestCase {
 
         // 导出后要能看到「已保存到「文件 › 探记」」的提示。
         // 提示条挂在设置页这一层的宿主上（sheet 会盖住根层的提示条）。
-        let saved = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS %@", "探记")
-        ).firstMatch
+        let saved = app.staticTexts["已保存到「文件 › 探记」"]
         XCTAssertTrue(saved.waitForExistence(timeout: 8), "导出后应提示文件落在「探记」文件夹")
     }
 }

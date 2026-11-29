@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 /// 备份文件的解析与校验。
@@ -67,6 +68,7 @@ enum GeoStore {
 struct ParsedBackup {
     var data: AppData
     var hasMedalRules: Bool
+    var hasNotifyEnabled: Bool
 }
 
 /// 备份文件解析器。
@@ -111,7 +113,8 @@ enum BackupValidator {
             }
         }
         if let v = root["v"], !(v is NSNull) {
-            guard let number = v as? NSNumber, supportedDataVersions.contains(number.intValue) else {
+            guard let number = jsonNumber(v), let value = Int64(exactly: number.doubleValue),
+                  supportedDataVersions.contains(Int(value)) else {
                 throw BackupError.invalid("暂不支持这个数据版本")
             }
         }
@@ -123,10 +126,11 @@ enum BackupValidator {
         }
 
         let threshold = try parseThreshold(root["threshold"] ?? root["collectThresholdDays"])
+        let hasNotifyEnabled = root["notifyEnabled"] != nil && !(root["notifyEnabled"] is NSNull)
         let notifyEnabled: Bool
         if let value = root["notifyEnabled"], !(value is NSNull) {
-            guard let number = value as? NSNumber else { throw BackupError.invalid("notifyEnabled 必须是布尔值") }
-            notifyEnabled = number.boolValue
+            guard let enabled = jsonBoolean(value) else { throw BackupError.invalid("notifyEnabled 必须是布尔值") }
+            notifyEnabled = enabled
         } else {
             notifyEnabled = true
         }
@@ -145,17 +149,37 @@ enum BackupValidator {
                           accounts: accounts,
                           providers: providers,
                           medalRules: medalRules ?? .standard),
-            hasMedalRules: medalRules != nil)
+            hasMedalRules: medalRules != nil,
+            hasNotifyEnabled: hasNotifyEnabled)
     }
 
     // MARK: - 分项校验
 
+    private static func jsonNumber(_ value: Any?) -> NSNumber? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return number
+    }
+
+    private static func jsonBoolean(_ value: Any?) -> Bool? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+        return number.boolValue
+    }
+
+    private static func jsonInteger(_ value: Any?) -> Int? {
+        guard let number = jsonNumber(value), let integer = Int64(exactly: number.doubleValue) else { return nil }
+        return Int(exactly: integer)
+    }
+
     private static func parseThreshold(_ value: Any?) throws -> Int {
         let threshold: Int
         if let value, !(value is NSNull) {
-            if let number = value as? NSNumber { threshold = number.intValue }
-            else if let text = value as? String, let parsed = Int(text) { threshold = parsed }
-            else { throw BackupError.invalid("催收阈值应为 7、15、30 或 45 天") }
+            if let parsed = jsonInteger(value) {
+                threshold = parsed
+            } else if let text = value as? String, let parsed = Int(text) {
+                threshold = parsed
+            } else {
+                throw BackupError.invalid("催收阈值应为 7、15、30 或 45 天")
+            }
         } else {
             threshold = 15
         }
@@ -166,12 +190,8 @@ enum BackupValidator {
     }
 
     private static func parseAmount(_ value: Any?) -> Bool {
-        guard let number = value as? NSNumber, !(value is NSNull) else { return false }
-        let double = number.doubleValue
-        guard double.isFinite, double >= 0 else { return false }
-        let cents = (double * 100).rounded()
-        guard cents.isFinite, cents <= Double(Int64.max) else { return false }
-        return abs(double * 100 - cents) < 0.00001
+        guard let number = jsonNumber(value), Logic.isMoneyAmount(number.doubleValue) else { return false }
+        return true
     }
 
     private static func text(_ value: Any?, _ label: String, fallback: String = "") throws -> String {
@@ -191,10 +211,9 @@ enum BackupValidator {
             guard let dict = item as? [String: Any] else {
                 throw BackupError.invalid("\(label)的 ID 无效或重复")
             }
-            guard let idNumber = dict["id"] as? NSNumber, idNumber.intValue >= 1 else {
+            guard let id = jsonInteger(dict["id"]), id >= 1 else {
                 throw BackupError.invalid("\(label)的 ID 无效或重复")
             }
-            let id = idNumber.intValue
             guard !seen.contains(id) else { throw BackupError.invalid("\(label)的 ID 无效或重复") }
             seen.insert(id)
             guard let name = dict["name"] as? String, !name.trimmingCharacters(in: .whitespaces).isEmpty else {
@@ -202,12 +221,7 @@ enum BackupValidator {
             }
             let phone = try text(dict["phone"], "\(label)的手机号")
             let douyin = try text(dict["douyin"], "\(label)的抖音账号")
-            let color: Int
-            if let colorNumber = dict["color"] as? NSNumber {
-                color = max(0, min(7, colorNumber.intValue))
-            } else {
-                color = index % 8
-            }
+            let color = jsonInteger(dict["color"]).map { max(0, min(7, $0)) } ?? (index % 8)
             var avatar: String?
             if let raw = dict["avatar"], !(raw is NSNull) {
                 guard let avatarText = raw as? String else {
@@ -283,20 +297,24 @@ enum BackupValidator {
 
     private static func medalCount(_ value: Any?, _ label: String, fallback: Int) throws -> Int {
         guard let value, !(value is NSNull) else { return fallback }
-        guard let number = value as? NSNumber,
-              number.doubleValue == number.doubleValue.rounded(),
-              number.intValue >= 1 else {
+        guard let count = jsonInteger(value), count >= 1 else {
             throw BackupError.invalid("\(label)必须是大于 0 的整数")
         }
-        return number.intValue
+        return count
     }
 
     private static func medalAmount(_ value: Any?, _ label: String, fallback: Double) throws -> Double {
         guard let value, !(value is NSNull) else { return fallback }
-        guard let number = value as? NSNumber, Logic.isMoneyAmount(number.doubleValue) else {
+        guard let number = jsonNumber(value), Logic.isMoneyAmount(number.doubleValue) else {
             throw BackupError.invalid("\(label)必须是大于 0 的金额")
         }
         return number.doubleValue
+    }
+
+    private static func parseBoolean(_ value: Any?, _ label: String, fallback: Bool = true) throws -> Bool {
+        guard let value, !(value is NSNull) else { return fallback }
+        guard let parsed = jsonBoolean(value) else { throw BackupError.invalid("\(label)必须是布尔值") }
+        return parsed
     }
 
     private static let orderDateFields = ["shotAt", "submittedAt", "shortAt", "longAt", "depositPaidAt", "finalPaidAt", "remindAt", "publishedAt"]
@@ -309,10 +327,9 @@ enum BackupValidator {
             guard let dict = item as? [String: Any] else {
                 throw BackupError.invalid("\(label)的 ID 无效、重复或超过上限(99999)")
             }
-            guard let idNumber = dict["id"] as? NSNumber else {
+            guard let id = jsonInteger(dict["id"]) else {
                 throw BackupError.invalid("\(label)的 ID 无效、重复或超过上限(99999)")
             }
-            let id = idNumber.intValue
             guard id >= 1, id < 100000, !seen.contains(id) else {
                 throw BackupError.invalid("\(label)的 ID 无效、重复或超过上限(99999)")
             }
@@ -343,8 +360,8 @@ enum BackupValidator {
                 reviewResult = text
             }
             let accountId: Int?
-            if let raw = dict["accountId"], !(raw is NSNull), let number = raw as? NSNumber {
-                let value = number.intValue
+            if let raw = dict["accountId"], !(raw is NSNull) {
+                guard let value = jsonInteger(raw) else { throw BackupError.invalid("\(label)的账号关联无效") }
                 accountId = accountIds.contains(value) ? value : nil
             } else {
                 accountId = nil
@@ -361,8 +378,8 @@ enum BackupValidator {
                               channel: try text(dict["channel"], "\(label)的channel", fallback: "直客"),
                               partner: try text(dict["partner"], "\(label)的partner"),
                               location: try text(dict["location"], "\(label)的location"),
-                              deliverMain: (dict["deliverMain"] as? NSNumber)?.boolValue ?? true,
-                              deliverSub: (dict["deliverSub"] as? NSNumber)?.boolValue ?? true,
+                              deliverMain: try parseBoolean(dict["deliverMain"], "\(label)的deliverMain"),
+                              deliverSub: try parseBoolean(dict["deliverSub"], "\(label)的deliverSub"),
                               reviewResult: reviewResult,
                               accountId: accountId,
                               note: try text(dict["note"], "\(label)的note"))
@@ -439,10 +456,9 @@ enum BackupValidator {
             guard let dict = item as? [String: Any] else {
                 throw BackupError.invalid("\(label)找不到对应订单")
             }
-            guard let oidNumber = dict["oid"] as? NSNumber, orderIds.contains(oidNumber.intValue) else {
+            guard let oid = jsonInteger(dict["oid"]), orderIds.contains(oid) else {
                 throw BackupError.invalid("\(label)找不到对应订单")
             }
-            let oid = oidNumber.intValue
             guard let kind = dict["kind"] as? String, Payment.kinds.contains(kind) else {
                 throw BackupError.invalid("\(label)的类型、金额或日期无效")
             }

@@ -5,7 +5,7 @@ extension AppModel {
 
     /// 启动时读取隐私状态：读不到就保持隐藏并提示。
     func restoreAmountPrivacy() async {
-        privacyHidden = AmountPrivacy.isHidden
+        finishPrivacyRestore(hidden: AmountPrivacy.isHidden)
     }
 
     /// 切换金额可见性：必须通过系统 Face ID 验证；取消 / 失败 / 不可用都不改变状态。

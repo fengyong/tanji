@@ -73,7 +73,7 @@ struct HomeView: View {
     }
 
     private var headerEyebrow: String {
-        let parts = Calendar.current.dateComponents([.month, .day], from: Date())
+        let parts = Format.businessCalendar.dateComponents([.month, .day], from: Date())
         return "\(parts.month ?? 0)月\(parts.day ?? 0)日 · 周\(Format.dowOf(Format.today()))"
     }
 
@@ -508,7 +508,7 @@ struct HomeView: View {
 
     /// 跳到「订单」标签：预置待发片筛选。
     private func gotoSending() {
-        model.orderChip = "sending"
+        model.orderChip = "doing"
         model.selectedTab = .orders
     }
 
@@ -520,7 +520,7 @@ struct HomeView: View {
 
     /// 跳到「收款」标签：预置催收筛选。
     private func gotoCollect() {
-        model.payBucket = model.orders.contains {
+        model.payBucket = scopedOrders.contains {
             Logic.isOver($0, payments: model.payments, threshold: model.threshold) && !Logic.snoozed($0)
         } ? "over" : "snoozed"
         model.selectedTab = .pay

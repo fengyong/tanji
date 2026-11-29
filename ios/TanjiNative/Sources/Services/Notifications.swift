@@ -1,6 +1,47 @@
 import Foundation
 import UserNotifications
 
+enum NotificationAuthorization {
+    case authorized
+    case notDetermined
+    case denied
+}
+
+protocol NotificationManaging {
+    func authorizationStatus() async -> NotificationAuthorization
+    func requestAuthorization() async throws -> Bool
+    func pendingNotificationRequests() async -> [UNNotificationRequest]
+    func removePendingNotificationRequests(withIdentifiers identifiers: [String])
+    func add(_ request: UNNotificationRequest) async throws
+}
+
+struct SystemNotificationCenter: NotificationManaging {
+    func authorizationStatus() async -> NotificationAuthorization {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        switch settings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral: return .authorized
+        case .notDetermined: return .notDetermined
+        default: return .denied
+        }
+    }
+
+    func requestAuthorization() async throws -> Bool {
+        try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+    }
+
+    func pendingNotificationRequests() async -> [UNNotificationRequest] {
+        await UNUserNotificationCenter.current().pendingNotificationRequests()
+    }
+
+    func removePendingNotificationRequests(withIdentifiers identifiers: [String]) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+
+    func add(_ request: UNNotificationRequest) async throws {
+        try await UNUserNotificationCenter.current().add(request)
+    }
+}
+
 /// 本地通知排程（对应 Web 版 `src/app/notify.js`）。
 ///
 /// 通知 id 按「数据空间 × 类型」分段：
@@ -10,20 +51,18 @@ enum Notifications {
     static let dailyID = 1
     static let snoozeBase = 100_000
     static let deliverBase = 300_000
+    static var center: any NotificationManaging = SystemNotificationCenter()
 
     private static func base(_ mode: DataSpace) -> Int { mode == .work ? 0 : 500_000 }
 
-    private static var center: UNUserNotificationCenter { UNUserNotificationCenter.current() }
-
     /// 申请通知权限（已授权直接返回 true）。
     static func ensurePermission() async -> Bool {
-        let settings = await center.notificationSettings()
-        switch settings.authorizationStatus {
-        case .authorized, .provisional, .ephemeral:
+        switch await center.authorizationStatus() {
+        case .authorized:
             return true
         case .notDetermined:
-            return (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
-        default:
+            return (try? await center.requestAuthorization()) ?? false
+        case .denied:
             return false
         }
     }
@@ -39,6 +78,23 @@ enum Notifications {
     }
 
     private static func identifier(_ id: Int) -> String { "tanji.\(id)" }
+
+    /// 数据变化后的唯一通知入口：清理旧排程，再按当前数据完整重建。
+    static func reconcile(orders: [Order], payments: [Payment], threshold: Int,
+                          notifyEnabled: Bool, mode: DataSpace) async {
+        await cancelMode(mode)
+        guard mode == .work else { return }
+        await syncDaily(orders: orders, payments: payments, threshold: threshold,
+                        notifyEnabled: notifyEnabled, mode: mode)
+        await syncDeliver(orders: orders, mode: mode)
+        let now = Date()
+        for order in orders {
+            guard let remindAt = order.remindAt,
+                  let at = Format.parseLocal(remindAt), at > now,
+                  !Logic.hasReceipt(order, kind: "尾款", payments: payments) else { continue }
+            await scheduleSnooze(order: order, days: nil, mode: mode)
+        }
+    }
 
     // MARK: - 每日催收汇总（09:00）
 
@@ -86,7 +142,7 @@ enum Notifications {
             content.title = "探记 · 出片提醒"
             content.body = "「\(order.store)」拍摄已超 24 小时，还有片子没出齐，记得跟进"
             content.sound = .default
-            let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)
+            let components = Format.businessCalendar.dateComponents([.year, .month, .day, .hour, .minute], from: at)
             let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
             try? await center.add(UNNotificationRequest(identifier: identifier(base(mode) + deliverBase + order.id),
                                                         content: content,
@@ -107,7 +163,7 @@ enum Notifications {
         let when = days != nil ? "（\(days!) 天前设置的提醒）" : "（\(String(remindAt).prefix(5)) 设的提醒）"
         content.body = "「\(order.store)」尾款该跟进了\(when)"
         content.sound = .default
-        let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)
+        let components = Format.businessCalendar.dateComponents([.year, .month, .day, .hour, .minute], from: at)
         let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
         try? await center.add(UNNotificationRequest(identifier: target, content: content, trigger: trigger))
     }

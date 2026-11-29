@@ -25,13 +25,13 @@ enum Logic {
 
     /// 'YYYY-MM-DD'
     static func iso(_ date: Date) -> String {
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        let parts = Format.businessCalendar.dateComponents([.year, .month, .day], from: date)
         return "\(parts.year ?? 0)-\(pad(parts.month ?? 1))-\(pad(parts.day ?? 1))"
     }
 
     /// 'YYYY-MM-DDTHH:mm'（本地时间）
     static func nowString(_ date: Date = Date()) -> String {
-        let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        let parts = Format.businessCalendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         return "\(iso(date))T\(pad(parts.hour ?? 0)):\(pad(parts.minute ?? 0))"
     }
 
@@ -55,9 +55,9 @@ enum Logic {
     /// 自然日差（跨时区安全：用 UTC 归一），未来日期返回 0
     static func daysBetween(from: String, today: Date = Date()) -> Int {
         guard let fromDate = Format.parseLocal(from) ?? Format.parseDay(from) else { return 0 }
-        let fromDay = Calendar.current.startOfDay(for: fromDate)
-        let todayDay = Calendar.current.startOfDay(for: today)
-        return max(0, Calendar.current.dateComponents([.day], from: fromDay, to: todayDay).day ?? 0)
+        let fromDay = Format.businessCalendar.startOfDay(for: fromDate)
+        let todayDay = Format.businessCalendar.startOfDay(for: today)
+        return max(0, Format.businessCalendar.dateComponents([.day], from: fromDay, to: todayDay).day ?? 0)
     }
 
     // MARK: - 金额（以分为单位，避免浮点误差）
@@ -65,10 +65,15 @@ enum Logic {
     /// 金额合法则返回分；非法返回 nil
     static func moneyCents(_ value: Double?) -> Int? {
         guard let value, value.isFinite, value >= 0 else { return nil }
-        let text = String(format: "%.2f", value)
-        let cents = (Double(text) ?? 0) * 100
-        guard cents.isFinite, cents >= 0, cents <= Double(Int64.max) else { return nil }
-        return Int(cents.rounded())
+        let text = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), value)
+        let parts = text.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[1].count == 2,
+              let whole = Int64(parts[0]), let fraction = Int64(parts[1]) else { return nil }
+        let maxWhole = Int64.max / 100
+        guard whole <= maxWhole else { return nil }
+        let base = whole * 100
+        guard fraction <= Int64.max - base else { return nil }
+        return Int(exactly: base + fraction)
     }
 
     /// 报价与定金都合法且定金≤报价时，返回 {price, deposit, final}（分）
@@ -118,15 +123,17 @@ enum Logic {
     // MARK: - 资金线
 
     static func hasReceipt(_ order: Order, kind: String, payments: [Payment]) -> Bool {
-        guard let spec = paymentSpec(kind) else { return false }
-        let flag: Bool
-        switch spec.field {
-        case "depositPaidAt": flag = !(order.depositPaidAt?.isEmpty ?? true)
-        case "finalPaidAt": flag = !(order.finalPaidAt?.isEmpty ?? true)
-        default: flag = false
+        guard let money = orderMoney(order), let spec = paymentSpec(kind) else { return false }
+        let expected = kind == "定金" ? money.deposit : money.final
+        let entries = payments.filter { $0.oid == order.id && ($0.kind == spec.label || $0.kind == kind) }
+        if entries.isEmpty {
+            switch spec.field {
+            case "depositPaidAt": return !(order.depositPaidAt?.isEmpty ?? true)
+            case "finalPaidAt": return !(order.finalPaidAt?.isEmpty ?? true)
+            default: return false
+            }
         }
-        if flag { return true }
-        return payments.contains { $0.oid == order.id && ($0.kind == spec.label || $0.kind == kind) }
+        return receivedCents(expected: expected, payments: entries) >= expected
     }
 
     static func hasAnyReceipt(_ order: Order, payments: [Payment]) -> Bool {
@@ -135,19 +142,45 @@ enum Logic {
         return payments.contains { $0.oid == order.id }
     }
 
+    private static func receivedCents(expected: Int, payments: [Payment]) -> Int {
+        guard expected > 0 else { return 0 }
+        var total = 0
+        for payment in payments {
+            guard let cents = moneyCents(payment.amount), cents > 0 else { continue }
+            if cents >= expected - total { return expected }
+            total += cents
+        }
+        return total
+    }
+
     static func unDep(_ order: Order, payments: [Payment]) -> Double {
         guard let money = orderMoney(order) else { return 0 }
-        return hasReceipt(order, kind: "定金", payments: payments) ? 0 : Double(money.deposit) / 100
+        let entries = payments.filter { $0.oid == order.id && ($0.kind == "定金" || $0.kind == "deposit") }
+        let received = entries.isEmpty && !(order.depositPaidAt?.isEmpty ?? true) ? money.deposit : receivedCents(expected: money.deposit, payments: entries)
+        return Double(money.deposit - received) / 100
     }
 
     static func unFin(_ order: Order, payments: [Payment]) -> Double {
         guard let money = orderMoney(order) else { return 0 }
-        return hasReceipt(order, kind: "尾款", payments: payments) ? 0 : Double(money.final) / 100
+        let entries = payments.filter { $0.oid == order.id && ($0.kind == "尾款" || $0.kind == "final") }
+        let received = entries.isEmpty && !(order.finalPaidAt?.isEmpty ?? true) ? money.final : receivedCents(expected: money.final, payments: entries)
+        return Double(money.final - received) / 100
     }
 
     static func owedOf(_ order: Order, payments: [Payment]) -> Double {
         let value = (unDep(order, payments: payments) + unFin(order, payments: payments)) * 100
         return (value).rounded() / 100
+    }
+
+    static func receivedOf(_ order: Order, payments: [Payment]) -> Double {
+        guard let money = orderMoney(order) else { return 0 }
+        let deposits = payments.filter { $0.oid == order.id && ($0.kind == "定金" || $0.kind == "deposit") }
+        let finals = payments.filter { $0.oid == order.id && ($0.kind == "尾款" || $0.kind == "final") }
+        let depositReceived = deposits.isEmpty && !(order.depositPaidAt?.isEmpty ?? true)
+            ? money.deposit : receivedCents(expected: money.deposit, payments: deposits)
+        let finalReceived = finals.isEmpty && !(order.finalPaidAt?.isEmpty ?? true)
+            ? money.final : receivedCents(expected: money.final, payments: finals)
+        return Double(depositReceived + finalReceived) / 100
     }
 
     /// 资金线四态；平台结算（douyin）的尾款不催收、不逾期
@@ -219,7 +252,7 @@ enum Logic {
     /// 窗口：period = "M" 本月 1 日至今；其余按「近 N 天」
     static func statsFor(orders: [Order], payments: [Payment], period: String, list: [Order]?, now: Date = Date()) -> Stats {
         let listOrders = list ?? orders
-        let calendar = Calendar.current
+        let calendar = Format.businessCalendar
         let start: Date
         if period == "M" {
             start = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) ?? now
@@ -276,7 +309,7 @@ enum Logic {
 
     /// 未来 N 天（含起点当天）每天的单量与成交额
     static func upcomingByDay(orders: [Order], fromISO: String, days: Int = 7) -> [DaySummary] {
-        let calendar = Calendar.current
+        let calendar = Format.businessCalendar
         guard let base = Format.parseDay(fromISO),
               let start = calendar.date(from: calendar.dateComponents([.year, .month, .day], from: base))
         else { return [] }
@@ -337,8 +370,7 @@ enum Logic {
 
     /// 金额最多两位小数（与混合版 `isMoneyAmount` 同口径）。
     static func isMoneyAmount(_ value: Double) -> Bool {
-        guard value.isFinite, value >= 0 else { return false }
-        let cents = (value * 100).rounded()
-        return abs(value * 100 - cents) < 0.00001 && cents <= Double(Int64.max)
+        guard value.isFinite, value >= 0, let cents = moneyCents(value) else { return false }
+        return abs(value * 100 - Double(cents)) < 0.00001
     }
 }

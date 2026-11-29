@@ -584,6 +584,7 @@ struct OrderFormView: View {
         let targetAccount = resolvedAccountId
 
         Task {
+            let saved: Bool
             if let existing {
                 var updated = existing
                 updated.store = trimmedStore
@@ -607,7 +608,7 @@ struct OrderFormView: View {
                 if settleVia == "douyin" || Logic.unFin(updated, payments: model.payments) <= 0 {
                     updated.remindAt = nil
                 }
-                await model.saveOrder(updated)
+                saved = await model.saveOrder(updated)
             } else {
                 let created = Order(id: model.nextOrderId(),
                                     store: trimmedStore,
@@ -624,7 +625,11 @@ struct OrderFormView: View {
                                     deliverSub: needSubValue,
                                     accountId: targetAccount,
                                     note: note.trimmingCharacters(in: .whitespacesAndNewlines))
-                await model.saveOrder(created)
+                saved = await model.saveOrder(created)
+            }
+            guard saved else {
+                fail("保存失败，修改仍保留在当前页面，请勿关闭并重试。")
+                return
             }
 
             if !channel.isEmpty && !model.providerList.contains(channel) {
@@ -644,7 +649,7 @@ struct OrderFormView: View {
 
     /// 日期 + 时间合并成一个 Date。
     private var combinedAppointment: Date {
-        let calendar = Calendar.current
+        let calendar = Format.businessCalendar
         var components = calendar.dateComponents([.year, .month, .day], from: apptDay)
         let time = calendar.dateComponents([.hour, .minute], from: apptTime)
         components.hour = time.hour
@@ -654,7 +659,7 @@ struct OrderFormView: View {
 
     /// 'HH:mm'（排期重叠判定用）。
     private var appointmentTimeText: String {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: apptTime)
+        let parts = Format.businessCalendar.dateComponents([.hour, .minute], from: apptTime)
         return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
@@ -695,7 +700,7 @@ struct OrderFormView: View {
 
     /// 日期 + 时间合并成一个 Date（与 combinedAppointment 同口径）。
     static func combine(day: Date, time: Date) -> Date {
-        let calendar = Calendar.current
+        let calendar = Format.businessCalendar
         var components = calendar.dateComponents([.year, .month, .day], from: day)
         let parts = calendar.dateComponents([.hour, .minute], from: time)
         components.hour = parts.hour
@@ -735,14 +740,14 @@ struct OrderFormView: View {
     }
 
     private static func defaultDay() -> Date {
-        Calendar.current.startOfDay(for: Date())
+        Format.businessCalendar.startOfDay(for: Date())
     }
 
     private static func defaultTime() -> Date {
-        var components = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        var components = Format.businessCalendar.dateComponents([.year, .month, .day], from: Date())
         components.hour = 10
         components.minute = 0
-        return Calendar.current.date(from: components) ?? Date()
+        return Format.businessCalendar.date(from: components) ?? Date()
     }
 }
 

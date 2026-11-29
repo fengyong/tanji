@@ -17,6 +17,7 @@ import SwiftUI
 struct ImportPreview {
     let fileName: String
     let data: AppData
+    let hasNotifyEnabled: Bool
 }
 
 // MARK: - 导入确认弹层
@@ -25,6 +26,7 @@ struct ImportPreview {
 struct ImportBackupView: View {
     let fileName: String
     let payload: AppData
+    let hasNotifyEnabled: Bool
     var onConfirmed: (() -> Void)?
 
     @EnvironmentObject private var model: AppModel
@@ -126,18 +128,10 @@ struct ImportBackupView: View {
         guard !working else { return }
         working = true
         Task {
-            // keepNotifyEnabled：导入的备份若没带通知开关，沿用本机当前设置。
-            let ok = await model.replaceData(payload, keepNotifyEnabled: true)
+            // 只有备份缺少通知字段时才沿用本机设置。
+            let ok = await model.replaceData(payload, keepNotifyEnabled: !hasNotifyEnabled)
             working = false
             if ok {
-                // 数据被整体替换，已排的通知还指着旧数据：先撤掉，再按新数据重排。
-                await Notifications.cancelMode(model.mode)
-                await Notifications.syncDaily(orders: model.orders,
-                                              payments: model.payments,
-                                              threshold: model.threshold,
-                                              notifyEnabled: model.data.notifyEnabled,
-                                              mode: model.mode)
-                await Notifications.syncDeliver(orders: model.orders, mode: model.mode)
                 model.showToast("备份已恢复，替换前数据可在设置页恢复")
                 dismiss()
                 onConfirmed?()

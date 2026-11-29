@@ -16,18 +16,14 @@ struct TanjiApp: App {
                     if DebugSelfCheck.resetOnLaunch { await model.resetToDemoSeed() }
                     if DebugSelfCheck.openSettings { model.settingsPresented = true }
                     if DebugSelfCheck.exportOnLaunch {
-                        try? BackupService.exportJSON(model.data)
-                        try? BackupService.exportCSV(model.data)
-                        try? BackupService.exportSQLite()
+                        _ = try? BackupService.exportJSON(model.data)
+                        _ = try? BackupService.exportCSV(model.data)
+                        _ = try? BackupService.exportSQLite()
                     }
+                    if DebugSelfCheck.forceAmountHidden { AmountPrivacy.setHidden(true) }
                     #endif
                     await model.restoreAmountPrivacy()
-                    await Notifications.syncDaily(orders: model.orders,
-                                                  payments: model.payments,
-                                                  threshold: model.threshold,
-                                                  notifyEnabled: model.data.notifyEnabled,
-                                                  mode: model.mode)
-                    await Notifications.syncDeliver(orders: model.orders, mode: model.mode)
+                    await model.syncNotifications()
                 }
         }
     }
@@ -38,6 +34,20 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
+        Group {
+            if model.ready && model.privacyReady {
+                loadedContent
+            } else {
+                ZStack {
+                    ScreenBackground()
+                    ProgressView("正在载入探记")
+                        .foregroundStyle(Theme.sub)
+                }
+            }
+        }
+    }
+
+    private var loadedContent: some View {
         ZStack(alignment: .top) {
             TabView(selection: $model.selectedTab) {
                 HomeView()

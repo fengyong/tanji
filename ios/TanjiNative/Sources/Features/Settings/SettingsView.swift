@@ -26,8 +26,8 @@ struct SettingsView: View {
     @State private var medalHotOrders = ""
     @State private var medalAceAmount = ""
     @State private var medalError: String?
-    /// 门槛输入是否已从当前配置填过（只填一次，之后不覆盖用户输入）。
-    @State private var didFillMedalRules = false
+    /// 当前输入对应的数据空间；切换空间后必须重新填充，不能串用另一套门槛。
+    @State private var filledMedalMode: DataSpace?
 
     var body: some View {
         ZStack {
@@ -65,7 +65,8 @@ struct SettingsView: View {
                     // 改挂后统计页的账号筛选由 model 自行重置
                 }
             case .importPreview(let preview):
-                ImportBackupView(fileName: preview.fileName, payload: preview.data)
+                ImportBackupView(fileName: preview.fileName, payload: preview.data,
+                                 hasNotifyEnabled: preview.hasNotifyEnabled)
             case .schema:
                 SettingsSchemaView()
             }
@@ -415,14 +416,8 @@ struct SettingsView: View {
                     Button {
                         let next = !model.data.notifyEnabled
                         Task {
-                            await model.setNotifyEnabled(next)
-                            // 每日催收通知要跟着开关重排，否则关掉后系统里还挂着提醒。
-                            await Notifications.syncDaily(orders: model.orders,
-                                                          payments: model.payments,
-                                                          threshold: model.threshold,
-                                                          notifyEnabled: next,
-                                                          mode: model.mode)
-                            model.showToast(next ? "已开启每日催收提醒" : "已关闭每日催收提醒")
+                            let ok = await model.setNotifyEnabled(next)
+                            model.showToast(ok ? (next ? "已开启每日催收提醒" : "已关闭每日催收提醒") : "保存失败：通知开关未落盘，请重试")
                         }
                     } label: {
                         SettingsMenuRow(title: "逾期催收每日提醒",
@@ -482,28 +477,15 @@ struct SettingsView: View {
     }
 
     /// 阈值按 7 / 15 / 30 / 45 逐档步进。
-    ///
-    /// 契约口径是 `model.changeThreshold(±1)`；但 AppModel 现在的实现是
-    /// 「当前值 + 增量必须正好落在 7/15/30/45」，所以 ±1 会被 15→16 这类中间值挡掉。
-    /// 这里先按契约传 ±1，没生效再按「下一档 - 当前档」的差值补一次，两种口径都能走。
     private func changeThreshold(by delta: Int) {
         let options = [7, 15, 30, 45]
         guard let index = options.firstIndex(of: model.threshold) else { return }
         let next = options[min(options.count - 1, max(0, index + delta))]
         guard next != model.threshold else { return }
+        let delta = next - model.threshold
         Task {
-            let before = model.threshold
-            await model.changeThreshold(delta)
-            if model.threshold == before {
-                await model.changeThreshold(next - before)
-            }
-            // 阈值变了，每日催收汇总的筛选口径也变了，要重排一次。
-            await Notifications.syncDaily(orders: model.orders,
-                                          payments: model.payments,
-                                          threshold: model.threshold,
-                                          notifyEnabled: model.data.notifyEnabled,
-                                          mode: model.mode)
-            model.showToast("催收阈值已设为 \(model.threshold) 天")
+            let ok = await model.changeThreshold(delta)
+            model.showToast(ok ? "催收阈值已设为 \(model.threshold) 天" : "保存失败：催收阈值未落盘，请重试")
         }
     }
 
@@ -549,6 +531,9 @@ struct SettingsView: View {
             }
         }
         .onAppear(perform: fillMedalRulesIfNeeded)
+        .onChange(of: model.mode) { _ in
+            fillMedalRulesIfNeeded()
+        }
     }
 
     private func medalRow(emoji: String,
@@ -580,10 +565,11 @@ struct SettingsView: View {
         .padding(.vertical, 9)
     }
 
-    /// 首次进入时把当前门槛填进输入框；之后不再覆盖用户正在输入的内容。
+    /// 进入页面或切换数据空间时填充；同一空间内不覆盖用户正在输入的内容。
     private func fillMedalRulesIfNeeded() {
-        guard !didFillMedalRules else { return }
-        didFillMedalRules = true
+        guard filledMedalMode != model.mode else { return }
+        filledMedalMode = model.mode
+        medalError = nil
         let rules = model.medalRules
         medalBusyOrders = String(rules.busyOrders)
         medalSalesAmount = medalAmountText(rules.salesAmount)
@@ -593,9 +579,10 @@ struct SettingsView: View {
 
     /// 金额输入框的初始文本：整数不带小数点，小数最多两位。
     private func medalAmountText(_ value: Double) -> String {
-        let rounded = (value * 100).rounded() / 100
-        if rounded == rounded.rounded() { return String(Int(rounded)) }
-        return String(rounded)
+        var text = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), value)
+        while text.hasSuffix("0") { text.removeLast() }
+        if text.hasSuffix(".") { text.removeLast() }
+        return text
     }
 
     private func saveMedalRules() {
@@ -626,19 +613,10 @@ struct SettingsView: View {
             SectionTitle("数据空间")
             CardBox(padding: 2) {
                 Button {
-                    let previous = model.mode
-                    let target: DataSpace = previous == .work ? .demo : .work
+                    let target: DataSpace = model.mode == .work ? .demo : .work
                     Task {
-                        await model.switchMode(target)
-                        // 两套数据各自排通知：旧的撤掉，新的按新数据重排。
-                        await Notifications.cancelMode(previous)
-                        await Notifications.syncDaily(orders: model.orders,
-                                                      payments: model.payments,
-                                                      threshold: model.threshold,
-                                                      notifyEnabled: model.data.notifyEnabled,
-                                                      mode: model.mode)
-                        await Notifications.syncDeliver(orders: model.orders, mode: model.mode)
-                        model.showToast("已切换数据空间，原数据未改动")
+                        let ok = await model.switchMode(target)
+                        model.showToast(ok ? "已切换数据空间，原数据未改动" : "切换失败：当前数据仍保留，请先处理保存错误")
                     }
                 } label: {
                     SettingsMenuRow(title: "切换数据空间",
@@ -688,19 +666,10 @@ struct SettingsView: View {
                               threshold: model.threshold,
                               notifyEnabled: model.data.notifyEnabled,
                               accounts: model.accounts,
-                              providers: model.data.providers)
+                              providers: model.data.providers,
+                              medalRules: model.medalRules)
         Task {
             let ok = await model.replaceData(emptied, keepNotifyEnabled: true)
-            if ok {
-                // 数据被整体清空，已排的通知还指着旧数据：先撤掉，再按空数据重排。
-                await Notifications.cancelMode(model.mode)
-                await Notifications.syncDaily(orders: model.orders,
-                                              payments: model.payments,
-                                              threshold: model.threshold,
-                                              notifyEnabled: model.data.notifyEnabled,
-                                              mode: model.mode)
-                await Notifications.syncDeliver(orders: model.orders, mode: model.mode)
-            }
             model.showToast(ok ? "已清空，替换前数据可在设置页恢复" : "清空失败：数据未被改动")
         }
     }
@@ -717,15 +686,6 @@ struct SettingsView: View {
     private func restoreCheckpoint() {
         Task {
             let ok = await model.restoreFromCheckpoint()
-            if ok {
-                await Notifications.cancelMode(model.mode)
-                await Notifications.syncDaily(orders: model.orders,
-                                              payments: model.payments,
-                                              threshold: model.threshold,
-                                              notifyEnabled: model.data.notifyEnabled,
-                                              mode: model.mode)
-                await Notifications.syncDeliver(orders: model.orders, mode: model.mode)
-            }
             model.showToast(ok ? "已恢复替换前数据" : "没有可用的替换前备份")
         }
     }
@@ -784,8 +744,9 @@ struct SettingsView: View {
         showPicker = false
         do {
             // 旧备份没有勋章门槛时沿用当前配置（不是回落默认值），与混合版同口径。
-            let parsed = try BackupService.loadImport(from: url, fallbackMedalRules: model.medalRules)
-            let preview = ImportPreview(fileName: url.lastPathComponent, data: parsed)
+            let parsed = try BackupService.loadImportDetailed(from: url, fallbackMedalRules: model.medalRules)
+            let preview = ImportPreview(fileName: url.lastPathComponent, data: parsed.data,
+                                        hasNotifyEnabled: parsed.hasNotifyEnabled)
             // 等文件选择器 dismiss 完再切到确认页，避免两个 sheet 抢同一个挂载点。
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 450_000_000)

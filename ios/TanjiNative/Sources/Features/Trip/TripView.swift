@@ -337,8 +337,8 @@ struct TripView: View {
     /// 账号筛选后的订单（与 Web 的 accMatch 同口径）。
     private var scopedOrders: [Order] { model.filteredOrders }
 
-    private var year: Int { Calendar.current.component(.year, from: model.tripMonth) }
-    private var month: Int { Calendar.current.component(.month, from: model.tripMonth) }
+    private var year: Int { Format.businessCalendar.component(.year, from: model.tripMonth) }
+    private var month: Int { Format.businessCalendar.component(.month, from: model.tripMonth) }
 
     private static let dowHeaders = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
@@ -348,13 +348,13 @@ struct TripView: View {
         components.year = year
         components.month = month
         components.day = 1
-        guard let first = Calendar.current.date(from: components) else { return 0 }
-        let weekday = Calendar.current.component(.weekday, from: first)
+        guard let first = Format.businessCalendar.date(from: components) else { return 0 }
+        let weekday = Format.businessCalendar.component(.weekday, from: first)
         return (weekday + 5) % 7
     }
 
     private var daysInMonth: Int {
-        Calendar.current.range(of: .day, in: .month, for: model.tripMonth)?.count ?? 30
+        Format.businessCalendar.range(of: .day, in: .month, for: model.tripMonth)?.count ?? 30
     }
 
     /// 本月的预约（按预约时间归月）。
@@ -475,7 +475,7 @@ struct TripView: View {
     private func selectDay(_ day: String) {
         model.selectedDay = day
         guard let date = Format.parseDay(day) else { return }
-        let parts = Calendar.current.dateComponents([.year, .month], from: date)
+        let parts = Format.businessCalendar.dateComponents([.year, .month], from: date)
         if parts.year != year || parts.month != month {
             model.tripMonth = date
         }
@@ -483,7 +483,7 @@ struct TripView: View {
 
     /// 上月 / 下月；选中日尽量保持在同一个「几号」（对应 Web 的 mnav 动作）。
     private func shiftMonth(_ delta: Int) {
-        let calendar = Calendar.current
+        let calendar = Format.businessCalendar
         var components = DateComponents()
         components.year = year
         components.month = month

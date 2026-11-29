@@ -30,9 +30,8 @@ struct PaymentFormView: View {
         self.kind = kind
         self.onSaved = onSaved
 
-        // 弹层只在「该笔还有待收金额」时打开，所以名义金额就是待收金额。
-        let nominal = kind == "定金" ? order.deposit : max(0, order.price - order.deposit)
-        _amountText = State(initialValue: PaymentFormView.plainNumber(nominal))
+        // 金额在页面出现后按实时待收额填入；隐私模式下始终保持空值，避免绑定文本泄露。
+        _amountText = State(initialValue: "")
         _method = State(initialValue: order.settleVia == "douyin" ? "抖音商单" : "微信")
         _paidAt = State(initialValue: Date())
         _note = State(initialValue: "")
@@ -72,6 +71,7 @@ struct PaymentFormView: View {
                                 .font(Theme.body(14))
                                 .foregroundStyle(Theme.ink)
                                 .disabled(model.privacyHidden)
+                                .accessibilityIdentifier("payment.amount")
                         }
                         PayFormRow(label: "到账时间") {
                             HStack(spacing: 10) {
@@ -117,6 +117,7 @@ struct PaymentFormView: View {
                                  tint: Theme.green) {
                         save()
                     }
+                    .disabled(model.privacyHidden)
                     .padding(.horizontal, 20)
                     .padding(.top, 18)
                     .padding(.bottom, 30)
@@ -125,6 +126,14 @@ struct PaymentFormView: View {
         }
         // 弹层自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住。
         .toastHost()
+        .onAppear { fillAmountIfNeeded() }
+        .onChange(of: model.privacyHidden) { hidden in
+            if hidden {
+                amountText = ""
+            } else {
+                fillAmountIfNeeded()
+            }
+        }
     }
 
     // MARK: - 抬头金额
@@ -208,8 +217,8 @@ struct PaymentFormView: View {
             errorText = "金额必须是大于 0 的数字，最多两位小数"
             return
         }
-        let dueCents = Int((dueAmount * 100).rounded())
-        guard cents <= dueCents else {
+        let dueCents = Logic.moneyCents(dueAmount)
+        guard let dueCents, cents <= dueCents else {
             errorText = "金额不能超过该单待收 \(Format.fmtMoney(dueAmount, masked: model.privacyHidden))"
             return
         }
@@ -229,15 +238,20 @@ struct PaymentFormView: View {
                               note: trimmedNote.isEmpty ? nil : trimmedNote)
 
         Task {
-            await model.addPayment(payment)
-            if kind == "尾款" {
-                // 尾款收齐：这张单不该再被提醒催收（与 Web 版 pay() 里的 clearSnooze 同口径）。
-                await model.clearRemind(orderId: order.id)
+            let saved = await model.addPayment(payment)
+            guard saved else {
+                errorText = "保存失败，收款仍保留在当前页面，请勿关闭并重试。"
+                return
             }
             model.showToast("已收\(kind) \(Format.fmtMoney(amount, masked: model.privacyHidden)) · \(method)")
             dismiss()
             onSaved?()
         }
+    }
+
+    private func fillAmountIfNeeded() {
+        guard amountText.isEmpty, !model.privacyHidden, dueAmount > 0 else { return }
+        amountText = PaymentFormView.plainNumber(dueAmount)
     }
 
     // MARK: - 静态工具
@@ -247,7 +261,7 @@ struct PaymentFormView: View {
         if value == value.rounded() && abs(value) < 1e15 {
             return String(Int(value))
         }
-        return String(format: "%.2f", value)
+        return String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), value)
     }
 
     /// 金额解析：只允许数字、最多两位小数；非法或非正返回 nil。

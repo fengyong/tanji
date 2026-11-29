@@ -129,7 +129,7 @@ struct DailyIncomeChart: View {
                             .monospacedDigit()
                             .foregroundStyle(Theme.brandInk)
                     } else if points.count <= 10, point.amount > 0 {
-                        Text(Format.compactMoney(point.amount))
+                        Text(maskAmount(point.amount))
                             .font(Theme.body(9))
                             .monospacedDigit()
                             .foregroundStyle(Theme.sub)

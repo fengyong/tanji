@@ -6,6 +6,7 @@ import Foundation
 ///   -tanji-settings   启动后直接打开设置页
 ///   -tanji-export     启动后把三种导出各写一份到「探记」文件夹
 ///   -tanji-reset      启动后把当前数据空间重置成 Demo 种子（UI 测试用，保证每次跑的状态一样）
+///   -tanji-privacy-hidden 启动后强制金额隐私（仅 UI 测试）
 enum DebugSelfCheck {
     static var arguments: [String] { ProcessInfo.processInfo.arguments }
 
@@ -20,5 +21,7 @@ enum DebugSelfCheck {
     static var exportOnLaunch: Bool { arguments.contains("-tanji-export") }
 
     static var resetOnLaunch: Bool { arguments.contains("-tanji-reset") }
+
+    static var forceAmountHidden: Bool { arguments.contains("-tanji-privacy-hidden") }
 }
 #endif

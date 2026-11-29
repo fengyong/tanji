@@ -858,12 +858,7 @@ struct OrderDetailView: View {
         return Double(money.final) / 100
     }
 
-    private var receivedTotal: Double {
-        let cents = model.payments(of: current.id).reduce(0) { sum, payment in
-            sum + (Logic.moneyCents(payment.amount) ?? 0)
-        }
-        return Double(cents) / 100
-    }
+    private var receivedTotal: Double { Logic.receivedOf(current, payments: model.payments) }
 
     private func changed() {
         onChanged?()

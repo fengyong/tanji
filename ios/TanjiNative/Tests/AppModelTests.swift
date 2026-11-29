@@ -1,0 +1,158 @@
+import XCTest
+@testable import TanjiNative
+
+final class AppModelTests: XCTestCase {
+    private var tempFolder: URL!
+    private var defaults: UserDefaults!
+    private var suiteName: String!
+    private var notificationCenter: TestNotificationCenter!
+    private var originalNotificationCenter: (any NotificationManaging)!
+
+    override func setUp() {
+        super.setUp()
+        tempFolder = FileManager.default.temporaryDirectory.appendingPathComponent("tanji-model-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: tempFolder, withIntermediateDirectories: true)
+        suiteName = "tanji.model.test.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+        notificationCenter = TestNotificationCenter()
+        originalNotificationCenter = Notifications.center
+        Notifications.center = notificationCenter
+    }
+
+    override func tearDown() {
+        Notifications.center = originalNotificationCenter
+        defaults.removePersistentDomain(forName: suiteName)
+        try? FileManager.default.removeItem(at: tempFolder)
+        notificationCenter = nil
+        originalNotificationCenter = nil
+        super.tearDown()
+    }
+
+    private func makeStore() -> DataStore {
+        DataStore(defaults: defaults, databaseURL: tempFolder.appendingPathComponent("tanji.sqlite"))
+    }
+
+    @MainActor
+    private func loadedModel(_ store: DataStore) async -> AppModel {
+        store.rememberMode(.work)
+        let model = AppModel(store: store)
+        await model.load()
+        return model
+    }
+
+    @MainActor
+    func testCorruptSnapshotsLoadReadOnlyAndNeverOverwriteRecoveredRows() async throws {
+        let store = makeStore()
+        let order = SampleOrder.make(id: 1, store: "恢复行")
+        try store.persist(Snapshot(content: SnapshotContent(data: AppData(orders: [order])), revision: 1,
+                                   savedAt: Format.isoString(), mode: DataSpace.work.rawValue), mode: .work)
+        let db = try SQLiteDatabase(path: store.databaseURL.path)
+        try db.execute("UPDATE settings SET value='{broken' WHERE scope='work' AND key='json'")
+        defaults.set("{broken", forKey: "tanji_v3_work_json")
+
+        let model = await loadedModel(store)
+        XCTAssertTrue(model.ready)
+        XCTAssertTrue(model.writeProtected)
+        XCTAssertEqual(model.orders.map(\.store), ["恢复行"])
+        let saved = await model.saveOrder(SampleOrder.make(id: 2, store: "禁止写入"))
+        XCTAssertFalse(saved)
+        XCTAssertEqual(model.orders.map(\.store), ["恢复行", "禁止写入"], "失败时内存修改仍保留")
+        let rows = try db.query("SELECT COUNT(*) AS c FROM orders WHERE mode='work'")
+        XCTAssertEqual(rows.first?["c"]?.intValue, 1)
+    }
+
+    @MainActor
+    func testFailedSaveBlocksModeSwitchAndRetryPreservesChanges() async throws {
+        let store = makeStore()
+        try store.persist(Snapshot(content: SnapshotContent(data: AppData(orders: [SampleOrder.make(id: 1, store: "已落盘")])),
+                                   revision: 1, savedAt: Format.isoString(), mode: DataSpace.work.rawValue), mode: .work)
+        let model = await loadedModel(store)
+        let db = try SQLiteDatabase(path: store.databaseURL.path)
+        try db.execute("""
+        CREATE TRIGGER fail_work_delete BEFORE DELETE ON orders
+        WHEN OLD.mode='work' BEGIN SELECT RAISE(ABORT, 'forced save failure'); END
+        """)
+
+        let added = SampleOrder.make(id: 2, store: "未落盘")
+        let failedSave = await model.saveOrder(added)
+        XCTAssertFalse(failedSave)
+        XCTAssertEqual(model.orders.map(\.store), ["已落盘", "未落盘"])
+        let failedSwitch = await model.switchMode(.demo)
+        XCTAssertFalse(failedSwitch)
+        XCTAssertEqual(model.mode, .work)
+        XCTAssertEqual(model.orders.map(\.store), ["已落盘", "未落盘"])
+
+        try db.execute("DROP TRIGGER fail_work_delete")
+        let retriedSave = await model.saveOrder(added)
+        XCTAssertTrue(retriedSave)
+        let switchedToDemo = await model.switchMode(.demo)
+        XCTAssertTrue(switchedToDemo)
+        XCTAssertEqual(model.mode, .demo)
+        let switchedToWork = await model.switchMode(.work)
+        XCTAssertTrue(switchedToWork)
+        XCTAssertEqual(model.orders.map(\.store), ["已落盘", "未落盘"])
+    }
+
+    @MainActor
+    func testPartialPaymentsOnlyClearFinalReceiptAndSnoozeWhenPaidInFull() async throws {
+        let model = await loadedModel(makeStore())
+        var order = SampleOrder.make(id: 1, store: "分次收款", price: 1000, deposit: 200,
+                                     appt: Format.dayOffset(-20) + "T10:00",
+                                     remindAt: Format.localOffset(1, hourMinute: "09:00"))
+        let savedOrder = await model.saveOrder(order)
+        XCTAssertTrue(savedOrder)
+        let deposit = await model.addPayment(Payment(oid: 1, kind: "定金", amount: 200,
+                                                     at: Format.localString(Date()), method: "微信", note: nil))
+        XCTAssertTrue(deposit)
+        let partialFinal = await model.addPayment(Payment(oid: 1, kind: "尾款", amount: 300,
+                                                         at: Format.localString(Date()), method: "微信", note: nil))
+        XCTAssertTrue(partialFinal)
+        order = try XCTUnwrap(model.order(1))
+        XCTAssertNil(order.finalPaidAt)
+        XCTAssertEqual(Logic.unFin(order, payments: model.payments), 500, accuracy: 0.001)
+        XCTAssertNotNil(order.remindAt)
+        XCTAssertNotNil(notificationCenter.requests["tanji.100001"])
+
+        let finalPayment = await model.addPayment(Payment(oid: 1, kind: "尾款", amount: 500,
+                                                         at: Format.localString(Date()), method: "微信", note: nil))
+        XCTAssertTrue(finalPayment)
+        order = try XCTUnwrap(model.order(1))
+        XCTAssertNotNil(order.finalPaidAt)
+        XCTAssertNil(order.remindAt)
+        XCTAssertEqual(Logic.unFin(order, payments: model.payments), 0, accuracy: 0.001)
+        XCTAssertNil(notificationCenter.requests["tanji.100001"])
+        XCTAssertNil(notificationCenter.requests["tanji.1"])
+    }
+
+    @MainActor
+    func testImportHonorsExplicitNotificationFlagAndOnlyPreservesWhenMissing() async {
+        let model = await loadedModel(makeStore())
+        XCTAssertTrue(model.data.notifyEnabled)
+        let disabledImport = await model.replaceData(AppData(notifyEnabled: false))
+        XCTAssertTrue(disabledImport)
+        XCTAssertFalse(model.data.notifyEnabled)
+        let preservedImport = await model.replaceData(AppData(notifyEnabled: true), keepNotifyEnabled: true)
+        XCTAssertTrue(preservedImport)
+        XCTAssertFalse(model.data.notifyEnabled)
+    }
+
+    @MainActor
+    func testDeletingAnotherAccountKeepsAllFilterReachable() async throws {
+        let store = makeStore()
+        var orderA = SampleOrder.make(id: 1)
+        orderA.accountId = 1
+        var orderB = SampleOrder.make(id: 2)
+        orderB.accountId = 2
+        let data = AppData(orders: [orderA, orderB],
+                           accounts: [Account(id: 1, name: "甲"), Account(id: 2, name: "乙")])
+        try store.persist(Snapshot(content: SnapshotContent(data: data), revision: 1,
+                                   savedAt: Format.isoString(), mode: DataSpace.work.rawValue), mode: .work)
+        let model = await loadedModel(store)
+        model.accountFilter = 1
+        let deleted = await model.deleteAccount(2)
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(model.accountFilter, 1)
+        XCTAssertTrue(model.isMultiAccount, "只剩一个账号也必须保留切回全部的入口")
+        XCTAssertNil(model.order(2)?.accountId)
+    }
+}
