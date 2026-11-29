@@ -111,8 +111,8 @@ jobs:
           grep -q "CA92.1" ios/TanjiNative/Resources/PrivacyInfo.xcprivacy
           # 纯本地应用不得声明任何数据收集
           ! grep -q "NSPrivacyCollectedDataTypes</key>[[:space:]]*<array>[[:space:]]*<dict>" ios/TanjiNative/Resources/PrivacyInfo.xcprivacy
-          # 不追踪
-          grep -q "NSPrivacyTracking</key>[[:space:]]*<false/>" ios/TanjiNative/Resources/PrivacyInfo.xcprivacy
+          # 不追踪：按 plist 值断言，不被格式化换行影响（grep 按行匹配跨不了 <key>/<false/> 两行）
+          python3 -c 'import plistlib,sys; assert plistlib.load(open(sys.argv[1],"rb"))["NSPrivacyTracking"] is False' ios/TanjiNative/Resources/PrivacyInfo.xcprivacy
 
       - name: 上架资产检查（隐私清单 + 图标 + 脚本）
         run: node scripts/check-release-assets.cjs
