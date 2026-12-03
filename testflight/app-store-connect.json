@@ -324,6 +324,19 @@
       "processingState": "VALID",
       "expirationDate": "2027-02-26T13:32:31+08:00",
       "note": "上传成功；ASC 侧构建处理需 5-15 分钟，之后在 TestFlight 页签可见。"
+    },
+    {
+      "version": "1.0.0",
+      "build": "20261203.223247",
+      "uploadedAt": "2026-12-03T22:39:57+08:00",
+      "deliveryUuid": "bc3dcd90-cdf4-4be0-948a-292cfe8bdf89",
+      "ipaSha256": "2b77b3cb360b53faeb3e4f14935dc3e95516f70e1752fe19f1b8d7cb8877cb93",
+      "ipaPath": "build/testflight/TanjiNative-1.0.0-20261203.223247/ipa/TanjiNative.ipa",
+      "altoolResult": "VERIFY SUCCEEDED / UPLOAD SUCCEEDED with no errors",
+      "processingState": "PROCESSING_PENDING",
+      "codeChange": "含 334feae：UIUserInterfaceStyle=Light 修复深色模式输入白字（iPhone 15 Pro 真机深色模式验收通过）",
+      "tests": "191 项 Web 回归 + 原生单元测试 + 6 项 UI 测试全绿（归档脚本内实跑）",
+      "note": "2026-12-03 上传成功，ASC 处理中；处理完成后待办：出口合规声明（usesNonExemptEncryption=false）→ 挂内部组「探记 内部验收」。定价 ¥68 已拍板，提审材料草稿见 docs/appstore-submission-materials.md。"
     }
   ],
   "signing": {

@@ -104,6 +104,10 @@ GET /v1/appStoreVersions/7e8012d1-…/appStoreReviewDetail → data: null
 
 ### A4. 定价 —— 当前是 0 元（免费）
 
+> ✅ **2026-12-03 用户已拍板：¥68 买断**（中国大陆区）。
+> 基准区 USA 建议 $9.99，逐地区确认；执行细节与文案草稿见
+> [`appstore-submission-materials.md`](appstore-submission-materials.md)。
+
 ```
 GET /v1/appPriceSchedules/6840332432/manualPrices → 404（无手动定价）
 ```
