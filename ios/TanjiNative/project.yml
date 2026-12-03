@@ -45,6 +45,9 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UIApplicationSupportsIndirectInputEvents: true
+        # 视觉只有浅色暖纸一套（Theme 全部写死浅色）；不锁定的话，系统深色模式下
+        # 未显式设色的 TextField/DatePicker 会用白色文字，落在米色背景上不可见。
+        UIUserInterfaceStyle: Light
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
