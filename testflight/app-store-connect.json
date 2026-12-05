@@ -116,7 +116,12 @@
   "developerAccount": {
     "teamId": "YC9UFHH73D",
     "teamIdSource": "本机 provisioning profile 的 TeamIdentifier 实测（2026-11-28）",
-    "registeredExplicitAppIds": ["com.tanji.app", "site.zai.aifishing", "com.ord.tanji.app", "com.olatanji.app"],
+    "registeredExplicitAppIds": [
+      "com.tanji.app",
+      "site.zai.aifishing",
+      "com.ord.tanji.app",
+      "com.olatanji.app"
+    ],
     "registeredWildcardAppId": "*",
     "note": "App 名称定为「探记」（用户 2026-11-28 定）：ASC 里无同名 App 记录占用（壳版 com.ord.tanji 的记录也从未创建）。com.ord.tanji.app 已注册（App ID 名称「ios」，2026-11-28 用户确认），无需再建 App ID。ASC App 记录已于 2026-11-28 由用户创建完成（名称「探记」，Bundle com.ord.tanji.app）。下一步是创建 Apple Distribution 证书。"
   },
@@ -144,7 +149,9 @@
     "testerCount": 1,
     "testerEmail": "fengyong@ustc.edu",
     "betaTesterId": "26315ba5-b729-4b88-b97e-5e9cabdedebf",
-    "assignedBuilds": ["20261128.212041"],
+    "assignedBuilds": [
+      "20261128.212041"
+    ],
     "appResourceId": "6840332432",
     "testerState": "INSTALLED",
     "testerStateCheckedAt": "2026-11-28T22:10:00+08:00",
@@ -170,7 +177,9 @@
         "type": "internal",
         "isTeamMember": false,
         "userInvitationId": "5bfdae2b-8804-4460-adf6-2e60040be62a",
-        "userInvitationRoles": ["DEVELOPER"],
+        "userInvitationRoles": [
+          "DEVELOPER"
+        ],
         "userInvitationExpiresAt": "2026-12-01T22:05:22+08:00",
         "userInvitationExpiresAtSource": "ASC 返回 2026-12-01T06:05:22.954-08:00（美西时区），换算北京时间 2026-12-01 22:05:22。此前记录的 14:05+08:00 时区标注有误，已修正。",
         "betaTesterId": null,
@@ -210,7 +219,9 @@
     "accessedAPIs": [
       {
         "category": "NSPrivacyAccessedAPICategoryUserDefaults",
-        "reasons": ["CA92.1"]
+        "reasons": [
+          "CA92.1"
+        ]
       }
     ],
     "note": "二进制符号表已核实引用 _OBJC_CLASS_$_NSUserDefaults，调用点为 AmountPrivacy.swift 与 DataStore.swift。"
@@ -315,6 +326,22 @@
   "uploadHistory": [
     {
       "version": "1.0.0",
+      "build": "20261203.223247",
+      "uploadedAt": "2026-12-03T22:39:57+08:00",
+      "deliveryUuid": "bc3dcd90-cdf4-4be0-948a-292cfe8bdf89",
+      "ipaSha256": "2b77b3cb360b53faeb3e4f14935dc3e95516f70e1752fe19f1b8d7cb8877cb93",
+      "ipaPath": "build/testflight/TanjiNative-1.0.0-20261203.223247/ipa/TanjiNative.ipa",
+      "altoolResult": "VERIFY SUCCEEDED / UPLOAD SUCCEEDED with no errors",
+      "processingState": "VALID",
+      "codeChange": "含 334feae：UIUserInterfaceStyle=Light 修复深色模式输入白字（iPhone 15 Pro 真机深色模式验收通过）",
+      "tests": "191 项 Web 回归 + 原生单元测试 + 6 项 UI 测试全绿（归档脚本内实跑）",
+      "buildId": "bc3dcd90-cdf4-4be0-948a-292cfe8bdf89",
+      "exportComplianceDeclaredAt": "2026-12-03T23:05:00+08:00",
+      "internalBuildState": "IN_BETA_TESTING",
+      "note": "2026-12-03 上传成功；ASC 处理完成后已声明出口合规（usesNonExemptEncryption=false）并挂内部组「探记 内部验收」（POST relationships/builds 返回 204，组内 builds 实测含本构建）。autoNotifyEnabled=true，已有测试员 fengyong@ustc.edu 会自动收到 TestFlight 更新通知。定价 ¥68 已拍板，提审材料草稿见 docs/appstore-submission-materials.md。"
+    },
+    {
+      "version": "1.0.0",
       "build": "20261128.212041",
       "uploadedAt": "2026-11-28T21:31:50+08:00",
       "deliveryUuid": "395355aa-f637-4371-bd6f-cb89a77cd641",
@@ -324,19 +351,6 @@
       "processingState": "VALID",
       "expirationDate": "2027-02-26T13:32:31+08:00",
       "note": "上传成功；ASC 侧构建处理需 5-15 分钟，之后在 TestFlight 页签可见。"
-    },
-    {
-      "version": "1.0.0",
-      "build": "20261203.223247",
-      "uploadedAt": "2026-12-03T22:39:57+08:00",
-      "deliveryUuid": "bc3dcd90-cdf4-4be0-948a-292cfe8bdf89",
-      "ipaSha256": "2b77b3cb360b53faeb3e4f14935dc3e95516f70e1752fe19f1b8d7cb8877cb93",
-      "ipaPath": "build/testflight/TanjiNative-1.0.0-20261203.223247/ipa/TanjiNative.ipa",
-      "altoolResult": "VERIFY SUCCEEDED / UPLOAD SUCCEEDED with no errors",
-      "processingState": "PROCESSING_PENDING",
-      "codeChange": "含 334feae：UIUserInterfaceStyle=Light 修复深色模式输入白字（iPhone 15 Pro 真机深色模式验收通过）",
-      "tests": "191 项 Web 回归 + 原生单元测试 + 6 项 UI 测试全绿（归档脚本内实跑）",
-      "note": "2026-12-03 上传成功，ASC 处理中；处理完成后待办：出口合规声明（usesNonExemptEncryption=false）→ 挂内部组「探记 内部验收」。定价 ¥68 已拍板，提审材料草稿见 docs/appstore-submission-materials.md。"
     }
   ],
   "signing": {
