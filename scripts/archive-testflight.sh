@@ -206,7 +206,10 @@ unzip -p "$IPA" Payload/TanjiNative.app/Info.plist >"$OUT/ipa-Info.plist"
 [[ "$(read_plist CFBundleIdentifier "$OUT/ipa-Info.plist")" == "$BUNDLE" ]]
 [[ "$(read_plist CFBundleShortVersionString "$OUT/ipa-Info.plist")" == "$VERSION" ]]
 [[ "$(read_plist CFBundleVersion "$OUT/ipa-Info.plist")" == "$BUILD" ]]
-unzip -l "$IPA" | grep -q 'Payload/TanjiNative.app/PrivacyInfo.xcprivacy' || {
+# 先把清单落到文件再匹配：`unzip -l | grep -q` 命中即退出，导出刚结束时 unzip
+# 可能还没写完就收到 SIGPIPE，pipefail 会把整条管道判成失败（已实测误报过一次）。
+unzip -Z1 "$IPA" >"$OUT/ipa-files.txt"
+grep -qx 'Payload/TanjiNative.app/PrivacyInfo.xcprivacy' "$OUT/ipa-files.txt" || {
   printf 'IPA 内缺少 PrivacyInfo.xcprivacy。\n' >&2
   exit 1
 }
