@@ -3,51 +3,49 @@ import SwiftUI
 // MARK: - 页面骨架
 
 /// 页面底：暖纸色 + 两团柔光。
+///
+/// 两团柔光按外观各配一套：浅色是白与灰绿，深色是极淡的墨绿。
+/// 深色下如果沿用浅色的白色柔光，会在纸面上糊出一团发灰的白雾。
 struct ScreenBackground: View {
     var body: some View {
         ZStack {
             Theme.paper
-            RadialGradient(colors: [.white.opacity(0.7), .clear],
+            RadialGradient(colors: [Theme.glowTop, .clear],
                            center: .init(x: 0.12, y: 0.08), startRadius: 8, endRadius: 320)
-            RadialGradient(colors: [Color(hex: "#B6C5B0").opacity(0.32), .clear],
+            RadialGradient(colors: [Theme.glowBottom, .clear],
                            center: .init(x: 0.88, y: 0.85), startRadius: 8, endRadius: 340)
         }
         .ignoresSafeArea()
     }
 }
 
-/// 页面顶部：眉题 + 大标题 + 副标题 + 右侧动作区。
-struct AppHeader<Trailing: View>: View {
-    let eyebrow: String
-    let title: String
+/// 导航大标题下方的说明行。
+///
+/// 原来这里是一整块自绘顶栏（眉题 + 大标题 + 副标题 + 一排自绘按钮），
+/// 现在大标题与动作归系统导航栏，本组件只承担「标题说不完的那句话」。
+struct ScreenIntro: View {
+    var eyebrow: String?
     var subtitle: String?
-    @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(eyebrow.uppercased())
-                    .font(Theme.body(10, weight: .heavy))
-                    .tracking(1.8)
-                    .foregroundStyle(Theme.sub)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-                Text(title)
-                    .font(Theme.display(34))
-                    .foregroundStyle(Theme.ink)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(Theme.body(12))
-                        .foregroundStyle(Theme.sub)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        VStack(alignment: .leading, spacing: 3) {
+            if let eyebrow {
+                Text(eyebrow)
+                    .font(Theme.body(12.5, weight: .semibold))
+                    .foregroundStyle(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 0)
-            trailing
+            if let subtitle {
+                Text(subtitle)
+                    .font(Theme.body(12))
+                    .foregroundStyle(Theme.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // 原来这行是自绘顶栏的底部留白；换成系统导航栏后由这里补上，
+        // 否则说明行会直接贴住下面第一个分区。
         .padding(.bottom, 16)
-        // 顶栏高度上报给提示条：提示条落在这里下方，不压大标题。
-        .toastTopAnchor()
     }
 }
 
@@ -158,13 +156,14 @@ struct AccountFilterBar: View {
         } label: {
             Text(title)
                 .font(Theme.body(12, weight: on ? .bold : .semibold))
-                .foregroundStyle(on ? Color.white : (id == nil ? Theme.ink : swatch.ink))
+                .foregroundStyle(on ? Theme.onAccent : (id == nil ? Theme.ink : swatch.ink))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background(on ? (id == nil ? Theme.ink : swatch.ink) : (id == nil ? Theme.card : swatch.background),
                             in: Capsule())
                 .overlay(Capsule().stroke(on ? .clear : Theme.line, lineWidth: 1))
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
 }
@@ -217,11 +216,11 @@ struct MiniStat: View {
 
 // MARK: - 按钮
 
-/// 主按钮。
+/// 主按钮：系统 prominent 样式，品牌橘作为主色。
 struct PrimaryButton: View {
     let title: String
     var systemImage: String?
-    var tint: Color = Theme.ink
+    var tint: Color = Theme.brandAction
     var action: () -> Void
 
     var body: some View {
@@ -232,16 +231,17 @@ struct PrimaryButton: View {
                 }
                 Text(title).font(Theme.body(14, weight: .bold))
             }
-            .foregroundStyle(Theme.card)
             .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .background(tint, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.borderedProminent)
+        .tint(tint)
+        // 触控目标补到 44pt，必须加在 Button 外层：系统样式会在 label 外面再套一层
+        // 内边距，把高度加在 label 里会让整颗胶囊被撑到 74pt（实测）。
+        .frame(minHeight: 44)
     }
 }
 
-/// 次按钮（描边）。
+/// 次按钮：系统 bordered 样式。
 struct GhostButton: View {
     let title: String
     var systemImage: String?
@@ -256,17 +256,16 @@ struct GhostButton: View {
                 }
                 Text(title).font(Theme.body(13, weight: .semibold))
             }
-            .foregroundStyle(tint)
             .frame(maxWidth: .infinity)
-            .frame(height: 44)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.line, lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.bordered)
+        .tint(tint)
+        // 同 PrimaryButton：44pt 触控目标加在 Button 外层，不撑大胶囊。
+        .frame(minHeight: 44)
     }
 }
 
-/// 图标按钮（顶栏用）。
+/// 图标按钮（内容区用；工具栏请直接用 `Button` + `Image`）。
 struct IconButton: View {
     let systemName: String
     var active: Bool = false
@@ -277,9 +276,9 @@ struct IconButton: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(Theme.body(15, weight: .semibold))
-                .foregroundStyle(active ? Theme.card : Theme.ink2)
-                .frame(width: 44, height: 44)
-                .background(active ? Theme.ink : Theme.card.opacity(0.76),
+                .foregroundStyle(active ? Theme.onHero : Theme.ink2)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(active ? Theme.heroSurface : Theme.card.opacity(0.76),
                             in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
                     .stroke(active ? .clear : Theme.line, lineWidth: 1))
@@ -289,31 +288,20 @@ struct IconButton: View {
     }
 }
 
-/// 分段切换（近 7 天 / 近 30 天 / 本月）。
+/// 分段切换：用系统 `Picker` 的 segmented 样式，宽度自适应、
+/// 系统字体会跟着「文字大小」一起缩放。
 struct SegmentedTabs: View {
     let items: [(String, String)]
     @Binding var selection: String
 
     var body: some View {
-        HStack(spacing: 4) {
+        Picker("", selection: $selection) {
             ForEach(items, id: \.0) { item in
-                let on = selection == item.0
-                Button {
-                    selection = item.0
-                } label: {
-                    Text(item.1)
-                        .font(Theme.body(12.5, weight: on ? .bold : .semibold))
-                        .foregroundStyle(on ? Theme.card : Theme.ink2)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 36)
-                        .background(on ? Theme.ink : .clear,
-                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                .buttonStyle(.plain)
+                Text(item.1).tag(item.0)
             }
         }
-        .padding(3)
-        .background(Theme.paperDeep.opacity(0.55), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .pickerStyle(.segmented)
+        .labelsHidden()
     }
 }
 
@@ -388,57 +376,20 @@ struct AccountBadge: View {
     }
 }
 
-/// 空状态。
+/// 空状态：用系统的 `ContentUnavailableView`，它自带图标位与动效。
 struct EmptyState: View {
     let title: String
     var subtitle: String?
 
     var body: some View {
-        VStack(spacing: 6) {
-            Text(title)
-                .font(Theme.body(13, weight: .semibold))
-                .foregroundStyle(Theme.sub)
+        ContentUnavailableView {
+            Label(title, systemImage: "tray")
+        } description: {
             if let subtitle {
                 Text(subtitle)
-                    .font(Theme.body(11.5))
-                    .foregroundStyle(Theme.sub.opacity(0.8))
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 26)
-    }
-}
-
-/// 搜索框。
-struct SearchField: View {
-    @Binding var text: String
-    var placeholder: String = "搜索商家、类型、备注"
-
-    var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass")
-                .font(Theme.body(13, weight: .semibold))
-                .foregroundStyle(Theme.sub)
-            TextField(placeholder, text: $text)
-                .font(Theme.body(13))
-                .foregroundStyle(Theme.ink)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            if !text.isEmpty {
-                Button {
-                    text = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(Theme.body(13))
-                        .foregroundStyle(Theme.sub)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 42)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.line, lineWidth: 1))
+        .padding(.top, 18)
     }
 }
 
@@ -466,7 +417,7 @@ struct OrderRow: View {
                         .font(Theme.body(15, weight: .bold))
                         .foregroundStyle(Theme.ink)
                         .lineLimit(1)
-                    HStack(spacing: 6) {
+                    WrapLayout(spacing: 6, lineSpacing: 6) {
                         if !work.isEmpty { Chip.work(work) }
                         if !pay.isEmpty { Chip.pay(pay) }
                         Chip(text: order.cat)
@@ -489,6 +440,7 @@ struct OrderRow: View {
             .padding(.vertical, 14)
             .contentShape(Rectangle())
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
         // 稳定的可访问性标识：订单行按 id 命名，UI 测试与辅助功能都能精确定位到某一行。
         .accessibilityIdentifier("order.row.\(order.id)")
@@ -517,14 +469,14 @@ struct CompactOrderRow: View {
                         .foregroundStyle(Theme.brandInk)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                        .frame(width: 54, alignment: .leading)
+                        .frame(minWidth: 54, alignment: .leading)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(order.store)
                         .font(Theme.body(15, weight: .bold))
                         .foregroundStyle(Theme.ink)
                         .lineLimit(1)
-                    HStack(spacing: 6) {
+                    WrapLayout(spacing: 6, lineSpacing: 6) {
                         if let account, showAccount { AccountBadge(account: account, compact: true) }
                         if !work.isEmpty { Chip.work(work) }
                         if !pay.isEmpty { Chip.pay(pay) }
@@ -542,7 +494,7 @@ struct CompactOrderRow: View {
             .padding(.vertical, 13)
             .contentShape(Rectangle())
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
 }
-

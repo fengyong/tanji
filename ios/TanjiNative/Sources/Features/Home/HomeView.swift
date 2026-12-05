@@ -9,6 +9,7 @@ import SwiftUI
 /// 与 Web 版的 `data-act="tab"` 口径一致；切过去之前先预置目标页的筛选状态。
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var nav: NavigationState
 
     /// 单一 sheet 载荷：避免同一视图上挂两个 sheet 修饰符。
     private enum Sheet: Identifiable {
@@ -28,7 +29,7 @@ struct HomeView: View {
     var body: some View {
         ZStack {
             ScreenBackground()
-            ScrollView {
+            PageScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     AccountFilterBar()
@@ -50,26 +51,49 @@ struct HomeView: View {
                 OrderFormView(order: nil)
             }
         }
+        .onChange(of: model.debugOpenOrderForm) { _, want in
+            if want {
+                model.debugOpenOrderForm = false
+                sheet = .newOrder
+            }
+        }
+        .onAppear {
+            if model.debugOpenOrderForm {
+                model.debugOpenOrderForm = false
+                sheet = .newOrder
+            }
+        }
+        .navigationTitle("今日安排")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                ShareLink(item: shareText) {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .accessibilityLabel("分享行程")
+
+                Button {
+                    Task { await model.toggleAmountPrivacy() }
+                } label: {
+                    Image(systemName: model.privacyHidden ? "eye.slash" : "eye")
+                }
+                .accessibilityLabel(model.privacyHidden ? "显示金额" : "隐藏金额")
+
+                Button {
+                    sheet = .newOrder
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("新建预约")
+            }
+        }
     }
 
     // MARK: - 顶栏
 
+    /// 导航大标题由系统导航栏承担，这里只放标题说不完的那句话。
     private var header: some View {
-        AppHeader(eyebrow: headerEyebrow,
-                  title: "今日安排",
-                  subtitle: headerSubtitle) {
-            HStack(spacing: 8) {
-                ScheduleShareButton(text: shareText)
-                IconButton(systemName: model.privacyHidden ? "eye.slash" : "eye",
-                           active: model.privacyHidden,
-                           accessibility: model.privacyHidden ? "显示金额" : "隐藏金额") {
-                    Task { await model.toggleAmountPrivacy() }
-                }
-                HomePillButton(title: "预约", systemImage: "plus") {
-                    sheet = .newOrder
-                }
-            }
-        }
+        ScreenIntro(eyebrow: headerEyebrow, subtitle: headerSubtitle)
     }
 
     private var headerEyebrow: String {
@@ -142,32 +166,35 @@ struct HomeView: View {
                               primaryTitle: String,
                               primaryAction: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            // 小标签行用可折行布局：AX5 下两个标签一行放不下时，
+            // 刚性 HStack 会硬撑宽整张卡片，把整页顶出屏幕。
+            WrapLayout(spacing: 10, lineSpacing: 4) {
                 Text(kicker)
                     .font(Theme.body(9.5, weight: .heavy))
                     .tracking(1.5)
-                    .foregroundStyle(Theme.card.opacity(0.58))
-                Spacer(minLength: 0)
+                    .foregroundStyle(Theme.onHero.opacity(0.58))
                 Text(badge)
                     .font(Theme.body(9, weight: .heavy))
                     .tracking(1)
-                    .foregroundStyle(Theme.card.opacity(0.68))
+                    .foregroundStyle(Theme.onHero.opacity(0.68))
             }
             HStack(alignment: .center, spacing: 15) {
+                // 时间按自然宽度占位：给它宽度上限反而会抢走店名的空间，
+                // 店名换行比时间被压扁更可接受。
                 Text(time)
                     .font(Theme.display(42))
-                    .foregroundStyle(Theme.card)
+                    .foregroundStyle(Theme.onHero)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+                    .minimumScaleFactor(0.45)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(store)
                         .font(Theme.body(17, weight: .bold))
-                        .foregroundStyle(Theme.card)
-                        .lineLimit(1)
+                        .foregroundStyle(Theme.onHero)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(meta)
                         .font(Theme.body(10.5))
-                        .foregroundStyle(Theme.card.opacity(0.62))
-                        .lineLimit(1)
+                        .foregroundStyle(Theme.onHero.opacity(0.62))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -180,8 +207,8 @@ struct HomeView: View {
         }
         .padding(19)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.ink, in: RoundedRectangle(cornerRadius: 25, style: .continuous))
-        .shadow(color: Theme.ink.opacity(0.18), radius: 16, y: 8)
+        .background(Theme.heroSurface, in: RoundedRectangle(cornerRadius: 25, style: .continuous))
+        .shadow(color: Theme.heroSurface.opacity(0.18), radius: 16, y: 8)
         .padding(.bottom, 13)
     }
 
@@ -194,25 +221,26 @@ struct HomeView: View {
                                primaryTitle: String,
                                primaryAction: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            // 小标签行用可折行布局：AX5 下两个标签一行放不下时，
+            // 刚性 HStack 会硬撑宽整张卡片，把整页顶出屏幕。
+            WrapLayout(spacing: 10, lineSpacing: 4) {
                 Text(kicker)
                     .font(Theme.body(9.5, weight: .heavy))
                     .tracking(1.5)
-                    .foregroundStyle(Theme.card.opacity(0.58))
-                Spacer(minLength: 0)
+                    .foregroundStyle(Theme.onHero.opacity(0.58))
                 Text(badge)
                     .font(Theme.body(9, weight: .heavy))
                     .tracking(1)
-                    .foregroundStyle(Theme.card.opacity(0.68))
+                    .foregroundStyle(Theme.onHero.opacity(0.68))
             }
             VStack(alignment: .leading, spacing: 7) {
                 Text(title)
                     .font(Theme.display(24))
-                    .foregroundStyle(Theme.card)
+                    .foregroundStyle(Theme.onHero)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(subtitle)
                     .font(Theme.body(11))
-                    .foregroundStyle(Theme.card.opacity(0.62))
+                    .foregroundStyle(Theme.onHero.opacity(0.62))
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.top, 21)
@@ -224,8 +252,8 @@ struct HomeView: View {
         }
         .padding(19)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.ink, in: RoundedRectangle(cornerRadius: 25, style: .continuous))
-        .shadow(color: Theme.ink.opacity(0.18), radius: 16, y: 8)
+        .background(Theme.heroSurface, in: RoundedRectangle(cornerRadius: 25, style: .continuous))
+        .shadow(color: Theme.heroSurface.opacity(0.18), radius: 16, y: 8)
         .padding(.bottom, 13)
     }
 
@@ -255,6 +283,7 @@ struct HomeView: View {
                                  ? " · 另有 \(overdueAll.count - overdueOrders.count) 笔已设提醒" : "")
                               + " · 点击进入催收清单")
             }
+            .frame(minHeight: 44)
             .buttonStyle(.plain)
         } else if !overdueAll.isEmpty {
             Button {
@@ -265,6 +294,7 @@ struct HomeView: View {
                           title: "\(overdueAll.count) 笔尾款已设催收提醒",
                           subtitle: "最早 \(Format.fmtD(nextRemindAt)) 再提醒 · 点击查看清单")
             }
+            .frame(minHeight: 44)
             .buttonStyle(.plain)
         } else {
             AlertCard(tone: .calm,
@@ -349,6 +379,7 @@ struct HomeView: View {
                                 .padding(.vertical, 14)
                                 .contentShape(Rectangle())
                             }
+                            .frame(minHeight: 44)
                             .buttonStyle(.plain)
                         }
                     }
@@ -503,19 +534,19 @@ struct HomeView: View {
     private func gotoTrip() {
         model.tripMonth = Date()
         model.selectedDay = Format.today()
-        model.selectedTab = .trip
+        nav.selectedTab = .trip
     }
 
     /// 跳到「订单」标签：预置待发片筛选。
     private func gotoSending() {
         model.orderChip = "doing"
-        model.selectedTab = .orders
+        nav.selectedTab = .orders
     }
 
     /// 跳到「统计」标签：预置本月。
     private func gotoStats() {
         model.statsPeriod = "M"
-        model.selectedTab = .stats
+        nav.selectedTab = .stats
     }
 
     /// 跳到「收款」标签：预置催收筛选。
@@ -523,7 +554,7 @@ struct HomeView: View {
         model.payBucket = scopedOrders.contains {
             Logic.isOver($0, payments: model.payments, threshold: model.threshold) && !Logic.snoozed($0)
         } ? "over" : "snoozed"
-        model.selectedTab = .pay
+        nav.selectedTab = .pay
     }
 
     /// 分享今天的行程（不含金额，与 Web 的分享图口径一致）。
@@ -572,6 +603,7 @@ private struct HomeTodayRow: View {
                     }
                     .contentShape(Rectangle())
                 }
+                .frame(minHeight: 44)
                 .buttonStyle(.plain)
                 if !(order.shotAt ?? "").isEmpty {
                     Image(systemName: "chevron.right")
@@ -620,42 +652,64 @@ private struct HomeSendingRow: View {
     let onAdvance: (HomeAdvanceStep) -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 11) {
-            Button(action: onTap) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(order.store)
-                        .font(Theme.body(15, weight: .bold))
-                        .foregroundStyle(Theme.ink)
-                        .lineLimit(1)
-                    Text("拍摄于 \(Format.fmtD(order.shotAt)) · \(Format.fmtMoney(order.price, masked: masked))")
-                        .font(Theme.body(11.5))
-                        .foregroundStyle(Theme.sub)
-                        .lineLimit(1)
-                    HStack(spacing: 6) {
-                        if let account {
-                            AccountBadge(account: account)
-                        }
-                        if late {
-                            Chip(text: "超 24h", ink: Theme.red, background: Theme.redSoft)
-                        }
-                        ForEach(missing, id: \.self) { item in
-                            Chip(text: item, ink: Theme.orange, background: Theme.orangeSoft)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+        // 自适应布局：默认是「文字 + 右侧推进按钮」并排；
+        // 字号放到极大档（AX4/AX5）时中文店名没法按空格断行，而 SwiftUI 的 Button 不会把标签
+        // 压到理想宽度以下，两边硬挤会把推进按钮顶出屏幕（实测越界 81pt）。
+        // ViewThatFits 会先按并排方案试，排不下就换成上下堆叠——文字整行可用，按钮不再被挤出去。
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 11) {
+                textColumn
+                action
             }
-            .buttonStyle(.plain)
-            if let step {
-                HomeMiniButton(title: step.title, action: { onAdvance(step) })
-            } else {
-                Image(systemName: "chevron.right")
-                    .font(Theme.body(13, weight: .semibold))
-                    .foregroundStyle(Theme.lineStrong)
+            VStack(alignment: .leading, spacing: 10) {
+                textColumn
+                action
             }
         }
         .padding(.vertical, 14)
+    }
+
+    private var textColumn: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(order.store)
+                    .font(Theme.body(15, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                Text("拍摄于 \(Format.fmtD(order.shotAt)) · \(Format.fmtMoney(order.price, masked: masked))")
+                    .font(Theme.body(11.5))
+                    .foregroundStyle(Theme.sub)
+                    .lineLimit(1)
+                // 标签行用可折行布局：大字号下三个标签一行放不下时，
+                // 刚性 HStack 会硬撑宽整行。
+                WrapLayout(spacing: 6, lineSpacing: 6) {
+                    if let account {
+                        AccountBadge(account: account)
+                    }
+                    if late {
+                        Chip(text: "超 24h", ink: Theme.red, background: Theme.redSoft)
+                    }
+                    ForEach(missing, id: \.self) { item in
+                        Chip(text: item, ink: Theme.orange, background: Theme.orangeSoft)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .frame(minHeight: 44)
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var action: some View {
+        if let step {
+            HomeMiniButton(title: step.title, action: { onAdvance(step) })
+        } else {
+            Image(systemName: "chevron.right")
+                .font(Theme.body(13, weight: .semibold))
+                .foregroundStyle(Theme.lineStrong)
+        }
     }
 }
 
@@ -697,11 +751,14 @@ private struct AlertCard: View {
         case warning
         case calm
 
+        /// 实底色：两种外观下都是同一深浅。
+        /// 横幅是「实底 + 近白文字」，底色若跟着外观翻转，
+        /// 深色模式下就会变成浅底配白字。
         var background: Color {
             switch self {
-            case .danger: return Theme.red
-            case .warning: return Theme.orange
-            case .calm: return Theme.green
+            case .danger: return Theme.redSolid
+            case .warning: return Theme.orangeSolid
+            case .calm: return Theme.greenSolid
             }
         }
     }
@@ -715,16 +772,16 @@ private struct AlertCard: View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(Theme.body(17, weight: .semibold))
-                .foregroundStyle(Theme.card)
-                .frame(width: 24, height: 24)
+                .foregroundStyle(Theme.onHero)
+                .frame(minWidth: 24, minHeight: 24)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(Theme.body(14, weight: .heavy))
-                    .foregroundStyle(Theme.card)
+                    .foregroundStyle(Theme.onHero)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(subtitle)
                     .font(Theme.body(10.5))
-                    .foregroundStyle(Theme.card.opacity(0.9))
+                    .foregroundStyle(Theme.onHero.opacity(0.9))
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -738,32 +795,6 @@ private struct AlertCard: View {
 }
 
 // MARK: - 小控件
-
-/// 顶栏药丸按钮（对应 Web 版 .btn-pill）。
-private struct HomePillButton: View {
-    let title: String
-    var systemImage: String?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                if let systemImage {
-                    Image(systemName: systemImage).font(Theme.body(12, weight: .bold))
-                }
-                Text(title).font(Theme.body(12, weight: .bold))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .foregroundStyle(Theme.card)
-            .padding(.horizontal, 14)
-            .frame(height: 44)
-            .background(Theme.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .shadow(color: Theme.shadow, radius: 10, y: 6)
-        }
-        .buttonStyle(.plain)
-    }
-}
 
 /// 行内小按钮（对应 Web 版 .mini-btn）。
 private struct HomeMiniButton: View {
@@ -779,6 +810,7 @@ private struct HomeMiniButton: View {
                 .padding(.vertical, 10)
                 .background(Theme.brandSoft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
 }
@@ -793,13 +825,13 @@ private struct NextActionButton: View {
         Button(action: action) {
             Text(title)
                 .font(Theme.body(11.5, weight: .bold))
-                .foregroundStyle(Theme.card)
+                .foregroundStyle(Theme.onHero)
                 .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .background(primary ? Theme.brandAction : Theme.card.opacity(0.08),
+                .frame(minHeight: 44)
+                .background(primary ? Theme.brandAction : Theme.onHero.opacity(0.08),
                             in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .stroke(Theme.card.opacity(0.17), lineWidth: 1))
+                    .stroke(Theme.onHero.opacity(0.17), lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
@@ -815,7 +847,7 @@ private struct HomeMoreLink: View {
             Text(title)
                 .font(Theme.body(11, weight: .bold))
                 .foregroundStyle(Theme.brandInk)
-                .frame(minHeight: 28)
+                .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
     }
@@ -855,24 +887,6 @@ enum ScheduleShare {
         lines.append("")
         lines.append("由「探记」生成 · 不含金额信息")
         return lines.joined(separator: "\n")
-    }
-}
-
-/// 顶栏分享按钮（Web 版顶栏的分享图标）。
-struct ScheduleShareButton: View {
-    let text: String
-
-    var body: some View {
-        ShareLink(item: text) {
-            Image(systemName: "square.and.arrow.up")
-                .font(Theme.body(15, weight: .semibold))
-                .foregroundStyle(Theme.ink2)
-                .frame(width: 44, height: 44)
-                .background(Theme.card.opacity(0.76), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
-                    .stroke(Theme.line, lineWidth: 1))
-        }
-        .accessibilityLabel("分享行程")
     }
 }
 

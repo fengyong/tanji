@@ -30,28 +30,52 @@ struct SettingsView: View {
     @State private var filledMedalMode: DataSpace?
 
     var body: some View {
-        ZStack {
-            ScreenBackground()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    header
-                    accountSection
-                    dataSection
-                    reminderSection
-                    medalSection
-                    spaceSection
-                    dangerSection
-                    aboutSection
+        NavigationStack {
+            ZStack {
+                ScreenBackground()
+                PageScroll {
+                    VStack(alignment: .leading, spacing: 0) {
+                        accountSection
+                        dataSection
+                        reminderSection
+                        medalSection
+                        spaceSection
+                        dangerSection
+                        aboutSection
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 40)
                 }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 40)
+                // 文件选择器：0×0 的透明挂载点，只为拿到一个独立的 sheet 槽位。
+                BackupPickerHost(isPresented: $showPicker) { url in
+                    handlePickedFile(url)
+                }
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
             }
-            // 文件选择器：0×0 的透明挂载点，只为拿到一个独立的 sheet 槽位。
-            BackupPickerHost(isPresented: $showPicker) { url in
-                handlePickedFile(url)
+            // 提示条宿主挂在导航栈内容里：它落在导航栏下方而不是压住导航栏。
+            .toastHost()
+            .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    // 系统标准的关闭按钮：HIG 明确说不要用写着「关闭」的文字标签。
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel("关闭")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await model.toggleAmountPrivacy() }
+                    } label: {
+                        Image(systemName: model.privacyHidden ? "eye.slash" : "eye")
+                    }
+                    .accessibilityLabel(model.privacyHidden ? "显示金额" : "隐藏金额")
+                }
             }
-            .frame(width: 0, height: 0)
-            .allowsHitTesting(false)
         }
         .sheet(item: $sheet) { payload in
             // 子视图各自带提示条宿主，这里不再重复挂。
@@ -71,8 +95,6 @@ struct SettingsView: View {
                 SettingsSchemaView()
             }
         }
-        // 设置页自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住。
-        .toastHost()
         .confirmationDialog("清空当前数据？",
                             isPresented: $showClearConfirm,
                             titleVisibility: .visible) {
@@ -89,35 +111,6 @@ struct SettingsView: View {
         } message: {
             Text(restoreConfirmMessage)
         }
-    }
-
-    // MARK: - 顶栏
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            IconButton(systemName: "chevron.left", accessibility: "返回统计") {
-                dismiss()
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("SETTINGS / 本机与偏好")
-                    .font(Theme.body(10, weight: .heavy))
-                    .tracking(1.6)
-                    .foregroundStyle(Theme.sub)
-                Text("设置")
-                    .font(Theme.display(30))
-                    .foregroundStyle(Theme.ink)
-            }
-            Spacer(minLength: 0)
-            IconButton(systemName: model.privacyHidden ? "eye.slash" : "eye",
-                       active: model.privacyHidden,
-                       accessibility: model.privacyHidden ? "显示金额" : "隐藏金额") {
-                Task { await model.toggleAmountPrivacy() }
-            }
-        }
-        .padding(.top, 12)
-        .padding(.bottom, 4)
-        // 顶栏高度上报给提示条：提示条落在大标题下方。
-        .toastTopAnchor()
     }
 
     // MARK: - 我的账号
@@ -138,6 +131,7 @@ struct SettingsView: View {
                     }
                     .foregroundStyle(Theme.brandInk)
                 }
+                .frame(minHeight: 44)
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("account.add")
             }
@@ -156,6 +150,7 @@ struct SettingsView: View {
                                            },
                                            trailing: { SettingsChevron() })
                         }
+                        .frame(minHeight: 44)
                         .buttonStyle(.plain)
                     } else {
                         ForEach(Array(model.accounts.enumerated()), id: \.element.id) { index, account in
@@ -192,6 +187,7 @@ struct SettingsView: View {
                 }
                 .contentShape(Rectangle())
             }
+            .frame(minHeight: 44)
             .buttonStyle(.plain)
             .accessibilityIdentifier("account.row.\(account.id)")
             Button {
@@ -204,6 +200,7 @@ struct SettingsView: View {
                     .padding(.vertical, 8)
                     .background(Theme.brandSoft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
+            .frame(minHeight: 44)
             .buttonStyle(.plain)
         }
         .padding(.vertical, 13)
@@ -251,6 +248,7 @@ struct SettingsView: View {
                     .padding(.vertical, 8)
                     .background(Theme.brandSoft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
+            .frame(minHeight: 44)
             .buttonStyle(.plain)
         }
         .padding(.vertical, 13)
@@ -307,6 +305,7 @@ struct SettingsView: View {
                            },
                            trailing: { SettingsChevron() })
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
 
@@ -325,6 +324,7 @@ struct SettingsView: View {
                            },
                            trailing: { SettingsChevron() })
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
 
@@ -343,6 +343,7 @@ struct SettingsView: View {
                            },
                            trailing: { SettingsChevron() })
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
 
@@ -361,6 +362,7 @@ struct SettingsView: View {
                            },
                            trailing: { SettingsChevron() })
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
 
@@ -409,6 +411,7 @@ struct SettingsView: View {
                                            SettingsTagBadge(text: model.privacyHidden ? "已开启" : "已关闭")
                                        })
                     }
+                    .frame(minHeight: 44)
                     .buttonStyle(.plain)
 
                     thresholdRow
@@ -432,6 +435,7 @@ struct SettingsView: View {
                                            SettingsTagBadge(text: model.data.notifyEnabled ? "已开启" : "已关闭")
                                        })
                     }
+                    .frame(minHeight: 44)
                     .buttonStyle(.plain)
                 }
             }
@@ -470,9 +474,10 @@ struct SettingsView: View {
             Image(systemName: systemName)
                 .font(Theme.body(14, weight: .bold))
                 .foregroundStyle(Theme.ink)
-                .frame(width: 38, height: 38)
+                .frame(minWidth: 38, minHeight: 38)
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
 
@@ -629,6 +634,7 @@ struct SettingsView: View {
                                    },
                                    trailing: { SettingsChevron() })
                 }
+                .frame(minHeight: 44)
                 .buttonStyle(.plain)
             }
         }
@@ -654,6 +660,7 @@ struct SettingsView: View {
                                    },
                                    trailing: { SettingsChevron() })
                 }
+                .frame(minHeight: 44)
                 .buttonStyle(.plain)
             }
         }
@@ -852,7 +859,7 @@ struct SettingsMenuIcon: View {
         Image(systemName: systemName)
             .font(Theme.body(13, weight: .semibold))
             .foregroundStyle(ink)
-            .frame(width: 33, height: 33)
+            .frame(minWidth: 33, minHeight: 33)
             .background(background, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
     }
 }
@@ -916,7 +923,7 @@ struct SettingsSchemaView: View {
     var body: some View {
         ZStack {
             ScreenBackground()
-            ScrollView {
+            PageScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -926,7 +933,7 @@ struct SettingsSchemaView: View {
                             .lineSpacing(3)
                             .padding(14)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Theme.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .background(Theme.heroSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     .padding(.horizontal, 20)
                     .padding(.bottom, 34)

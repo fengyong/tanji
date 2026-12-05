@@ -103,7 +103,8 @@ provisioning profile，然后构建 → 手工 `codesign` → 嵌入 profile →
 
 设置页、订单详情、收款表单都是 `.sheet` 呈现的，**sheet 会盖住根页面**。
 所以提示条不挂在 `RootView` 一处，而是每个能弹提示的页面层级都挂一个宿主，
-由 `AppModel.toastHostStack` 仲裁：同一时刻只有最上层的宿主渲染提示条。
+由 `NavigationState.toastHostStack` 仲裁：同一时刻只有最上层的宿主渲染提示条。
+五个标签页的宿主常驻、不进栈，靠 `selectedTab` 判定谁可见 —— 切 Tab 不会重建页面。
 
 提示条还要避开页面顶部的大标题。做法是顶栏用 `toastTopAnchor()` 上报自身高度
 （`PreferenceKey`），提示条宿主读这个高度自动下沉 —— 不写死像素值，

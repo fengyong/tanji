@@ -23,7 +23,7 @@ struct RemindLogView: View {
     var body: some View {
         ZStack {
             ScreenBackground()
-            ScrollView {
+            PageScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     PaySheetHeader(title: "记一次催收跟进") {
                         dismiss()
@@ -59,6 +59,7 @@ struct RemindLogView: View {
                     PrimaryButton(title: "记下这次跟进") {
                         save()
                     }
+
                     .padding(.horizontal, 20)
                     .padding(.top, 18)
                     .padding(.bottom, 30)
@@ -127,6 +128,7 @@ struct RemindLogView: View {
                             .background(note == item ? Theme.ink : Theme.card, in: Capsule())
                             .overlay(Capsule().stroke(note == item ? .clear : Theme.line, lineWidth: 1))
                     }
+                    .frame(minHeight: 44)
                     .buttonStyle(.plain)
                 }
             }

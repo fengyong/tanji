@@ -57,7 +57,7 @@ struct OrderDetailView: View {
     var body: some View {
         ZStack {
             ScreenBackground()
-            ScrollView {
+            PageScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     hero
                     statusChips
@@ -74,6 +74,7 @@ struct OrderDetailView: View {
                     if !current.note.isEmpty { noteSection }
                     deleteButton
                 }
+
                 .padding(.horizontal, 20)
                 .padding(.bottom, 34)
             }
@@ -299,7 +300,7 @@ struct OrderDetailView: View {
                     if done {
                         Image(systemName: "checkmark")
                             .font(Theme.body(step.big ? 13 : 10, weight: .heavy))
-                            .foregroundStyle(Theme.card)
+                            .foregroundStyle(Theme.onHero)
                     } else if isNext {
                         Circle()
                             .fill(step.ink)
@@ -320,6 +321,7 @@ struct OrderDetailView: View {
             }
             .frame(maxWidth: .infinity)
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
         .opacity(isNext || done ? 1 : 0.5)
     }
@@ -581,10 +583,11 @@ struct OrderDetailView: View {
                 .font(Theme.body(12, weight: .bold))
                 .foregroundStyle(received ? Theme.sub : Theme.ink2)
                 .frame(maxWidth: .infinity)
-                .frame(height: 42)
+                .frame(minHeight: 42)
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.line, lineWidth: 1))
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
 
@@ -604,6 +607,7 @@ struct OrderDetailView: View {
                     }
                     .font(Theme.body(10.5, weight: .bold))
                     .foregroundStyle(Theme.brandInk)
+                    .frame(minHeight: 44)
                     .buttonStyle(.plain)
                 }
                 CardBox {
@@ -669,6 +673,7 @@ struct OrderDetailView: View {
                         }
                         .font(Theme.body(11.5, weight: .bold))
                         .foregroundStyle(Theme.sub)
+                        .frame(minHeight: 44)
                         .buttonStyle(.plain)
                     }
                     .frame(maxWidth: .infinity)
@@ -759,6 +764,7 @@ struct OrderDetailView: View {
             }
             .padding(.top, 12)
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
 
@@ -786,7 +792,7 @@ struct OrderDetailView: View {
                 .font(Theme.body(13, weight: .semibold))
                 .foregroundStyle(Theme.red)
                 .frame(maxWidth: .infinity)
-                .frame(height: 44)
+                .frame(minHeight: 44)
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
                     .stroke(Theme.red.opacity(0.3), lineWidth: 1))
@@ -919,13 +925,14 @@ private struct OrderPaymentActionButton: View {
                 Text(title)
                     .font(Theme.body(14, weight: .bold))
                 MoneyText(value: amount, masked: model.privacyHidden,
-                          font: Theme.body(15, weight: .heavy), color: Theme.card)
+                          font: Theme.body(15, weight: .heavy), color: Theme.onHero)
             }
-            .foregroundStyle(Theme.card)
+            .foregroundStyle(Theme.onHero)
             .frame(maxWidth: .infinity)
-            .frame(height: 52)
+            .frame(minHeight: 52)
             .background(tint, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
 }
@@ -941,7 +948,7 @@ private struct OrderAccountPickerSheet: View {
     var body: some View {
         ZStack {
             ScreenBackground()
-            ScrollView {
+            PageScroll {
                 VStack(alignment: .leading, spacing: 9) {
                     Text("改挂账号")
                         .font(Theme.display(20))
@@ -953,6 +960,7 @@ private struct OrderAccountPickerSheet: View {
                     } label: {
                         pickerRow(name: "未指定", account: nil)
                     }
+                    .frame(minHeight: 44)
                     .buttonStyle(.plain)
                     ForEach(model.accounts) { account in
                         Button {
@@ -961,9 +969,11 @@ private struct OrderAccountPickerSheet: View {
                         } label: {
                             pickerRow(name: account.name, account: account)
                         }
+                        .frame(minHeight: 44)
                         .buttonStyle(.plain)
                     }
                 }
+
                 .padding(.horizontal, 20)
                 .padding(.bottom, 30)
             }

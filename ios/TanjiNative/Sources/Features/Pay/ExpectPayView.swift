@@ -29,7 +29,7 @@ struct ExpectPayView: View {
     var body: some View {
         ZStack {
             ScreenBackground()
-            ScrollView {
+            PageScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     PaySheetHeader(title: "平台预计到账日") {
                         dismiss()
@@ -69,6 +69,7 @@ struct ExpectPayView: View {
                     PrimaryButton(title: "保存预计到账日") {
                         save()
                     }
+
                     .padding(.horizontal, 20)
                     .padding(.top, 18)
 
@@ -81,7 +82,7 @@ struct ExpectPayView: View {
                     }
 
                     Spacer(minLength: 0)
-                        .frame(height: 30)
+                        .frame(minHeight: 30)
                 }
             }
         }
@@ -126,6 +127,7 @@ struct ExpectPayView: View {
                             .background(Theme.card, in: Capsule())
                             .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
                     }
+                    .frame(minHeight: 44)
                     .buttonStyle(.plain)
                 }
             }

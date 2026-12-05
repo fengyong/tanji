@@ -53,31 +53,7 @@ final class AppModel: ObservableObject {
 
     private var toastTask: Task<Void, Never>?
 
-    // MARK: - 提示条宿主
-
-    /// 提示条宿主栈（后进先出）。
-    ///
-    /// 设置页、订单详情这些都是 `.sheet`，盖在根页面之上；
-    /// 若每层都渲染提示条，同一句话会在两层各画一次。
-    /// 这里登记「当前最上层的宿主」，只有它渲染提示条。
-    @Published private(set) var toastHostStack: [UUID] = []
-
-    /// 当前该显示提示条的宿主（栈顶）。
-    var activeToastHostID: UUID? { toastHostStack.last }
-
-    func registerToastHost(_ id: UUID) {
-        guard !toastHostStack.contains(id) else { return }
-        toastHostStack.append(id)
-    }
-
-    func unregisterToastHost(_ id: UUID) {
-        toastHostStack.removeAll { $0 == id }
-    }
-
     // MARK: - 偏好与筛选
-
-    /// 当前标签页。跨标签跳转统一改这里（`model.selectedTab = .trip`）。
-    @Published var selectedTab: AppTab = .home
 
     /// 金额隐私（原生端只能经 Face ID 切换）
     @Published var privacyHidden = true
@@ -97,6 +73,11 @@ final class AppModel: ObservableObject {
     @Published var tripMonth = Date()
     @Published var settingsPresented = false
 
+    /// 调试用：启动后自动弹出新建预约表单（截图自测深色输入控件）。
+    /// 属性本身不进 `#if DEBUG`：HomeView 无条件引用它，
+    /// 包起来会让 Release 编译失败（TestFlight 归档走 Release）。
+    @Published var debugOpenOrderForm = false
+
     private let store: DataStore
     private var revision: Int64 = 0
     private var restorePoint: SnapshotContent?
@@ -104,12 +85,6 @@ final class AppModel: ObservableObject {
 
     init(store: DataStore = .shared) {
         self.store = store
-        #if DEBUG
-        // 调试启动参数 `-tanji-tab N`：直接落到第 N 个标签页（截图 / UI 验收）。
-        if let raw = DebugSelfCheck.tab, let tab = AppTab(rawValue: raw) {
-            selectedTab = tab
-        }
-        #endif
     }
 
     // MARK: - 装载

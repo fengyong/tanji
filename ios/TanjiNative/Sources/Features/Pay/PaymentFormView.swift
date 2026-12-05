@@ -41,7 +41,7 @@ struct PaymentFormView: View {
     var body: some View {
         ZStack {
             ScreenBackground()
-            ScrollView {
+            PageScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     PaySheetHeader(title: "确认收款") {
                         dismiss()
@@ -118,6 +118,7 @@ struct PaymentFormView: View {
                         save()
                     }
                     .disabled(model.privacyHidden)
+
                     .padding(.horizontal, 20)
                     .padding(.top, 18)
                     .padding(.bottom, 30)
@@ -143,22 +144,22 @@ struct PaymentFormView: View {
             Text("\(kind) / 本次入账")
                 .font(Theme.body(9.5, weight: .heavy))
                 .tracking(1.5)
-                .foregroundStyle(Theme.card.opacity(0.58))
+                .foregroundStyle(Theme.onHero.opacity(0.58))
             MoneyText(value: displayAmount,
                       masked: model.privacyHidden,
                       font: Theme.display(38),
-                      color: Theme.card)
+                      color: Theme.onHero)
                 .padding(.top, 9)
                 .padding(.bottom, 8)
             Text("\(order.store) · \(order.settleVia == "douyin" ? "约定抖音商单结算" : "私收款项") · 仅作入账记录")
                 .font(Theme.body(11))
-                .foregroundStyle(Theme.card.opacity(0.66))
+                .foregroundStyle(Theme.onHero.opacity(0.66))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(19)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.ink, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: Theme.ink.opacity(0.16), radius: 16, y: 8)
+        .background(Theme.heroSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .shadow(color: Theme.heroSurface.opacity(0.16), radius: 16, y: 8)
     }
 
     // MARK: - 收款方式
@@ -189,6 +190,7 @@ struct PaymentFormView: View {
                             .background(method == item ? Theme.ink : Theme.card, in: Capsule())
                             .overlay(Capsule().stroke(method == item ? .clear : Theme.line, lineWidth: 1))
                     }
+                    .frame(minHeight: 44)
                     .buttonStyle(.plain)
                 }
             }

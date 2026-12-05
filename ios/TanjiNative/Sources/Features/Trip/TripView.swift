@@ -35,7 +35,7 @@ struct TripView: View {
     var body: some View {
         ZStack {
             ScreenBackground()
-            ScrollView {
+            PageScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     AccountFilterBar()
@@ -58,26 +58,37 @@ struct TripView: View {
                 OrderFormView(order: nil)
             }
         }
+        .navigationTitle("行程")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                ShareLink(item: shareText) {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .accessibilityLabel("分享行程")
+
+                Button {
+                    Task { await model.toggleAmountPrivacy() }
+                } label: {
+                    Image(systemName: model.privacyHidden ? "eye.slash" : "eye")
+                }
+                .accessibilityLabel(model.privacyHidden ? "显示金额" : "隐藏金额")
+
+                Button {
+                    sheet = .newOrder
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("新建预约")
+            }
+        }
     }
 
     // MARK: - 顶栏
 
+    /// 导航大标题由系统导航栏承担，这里只放标题说不完的那句话。
     private var header: some View {
-        AppHeader(eyebrow: "Monthly schedule / 整月档期",
-                  title: "行程",
-                  subtitle: "左右滑动切日 · 点日期查看当天安排") {
-            HStack(spacing: 8) {
-                ScheduleShareButton(text: shareText)
-                IconButton(systemName: model.privacyHidden ? "eye.slash" : "eye",
-                           active: model.privacyHidden,
-                           accessibility: model.privacyHidden ? "显示金额" : "隐藏金额") {
-                    Task { await model.toggleAmountPrivacy() }
-                }
-                TripPillButton(title: "预约", systemImage: "plus") {
-                    sheet = .newOrder
-                }
-            }
-        }
+        ScreenIntro(subtitle: "左右滑动切日 · 点日期查看当天安排")
     }
 
     // MARK: - 月历网格
@@ -137,6 +148,7 @@ struct TripView: View {
                     .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .stroke(Theme.line, lineWidth: 1))
             }
+            .frame(minHeight: 44)
             .buttonStyle(.plain)
             navButton(systemName: "chevron.right", label: "下个月") { shiftMonth(1) }
         }
@@ -147,11 +159,12 @@ struct TripView: View {
             Image(systemName: systemName)
                 .font(Theme.body(14, weight: .bold))
                 .foregroundStyle(Theme.ink2)
-                .frame(width: 40, height: 40)
+                .frame(minWidth: 40, minHeight: 40)
                 .background(.clear, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .stroke(Theme.line, lineWidth: 1))
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
         .accessibilityLabel(label)
     }
@@ -159,7 +172,7 @@ struct TripView: View {
     private var monthGrid: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 7), spacing: 3) {
             ForEach(0..<leadingBlanks, id: \.self) { _ in
-                Color.clear.frame(height: 46)
+                Color.clear.frame(minHeight: 46)
             }
             ForEach(1...daysInMonth, id: \.self) { day in
                 let iso = isoDay(day)
@@ -227,6 +240,7 @@ struct TripView: View {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(on ? .clear : Theme.line, lineWidth: 1))
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
 
@@ -245,7 +259,7 @@ struct TripView: View {
                     Text("分享当日 ›")
                         .font(Theme.body(11, weight: .bold))
                         .foregroundStyle(Theme.brandInk)
-                        .frame(minHeight: 28)
+                        .frame(minHeight: 44)
                 }
             }
             .padding(.top, 20)
@@ -540,7 +554,7 @@ private struct TripDayCell: View {
                 .frame(height: 4)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 46)
+            .frame(minHeight: 46)
             .background(background, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .stroke(border, lineWidth: 1))
@@ -554,6 +568,7 @@ private struct TripDayCell: View {
             }
             .contentShape(Rectangle())
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
         .accessibilityLabel("\(day) 日，\(count) 个预约")
     }
@@ -632,6 +647,7 @@ private struct TripOrderRow: View {
                     }
                     .contentShape(Rectangle())
                 }
+                .frame(minHeight: 44)
                 .buttonStyle(.plain)
                 Button(action: onEdit) {
                     Image(systemName: "square.and.pencil")
@@ -640,6 +656,7 @@ private struct TripOrderRow: View {
                         .frame(width: 34, height: 34)
                         .background(Theme.brandSoft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
+                .frame(minHeight: 44)
                 .buttonStyle(.plain)
                 .accessibilityLabel("编辑 \(order.store)")
             }
@@ -666,32 +683,6 @@ private struct TripOrderRow: View {
 }
 
 // MARK: - 小控件
-
-/// 顶栏药丸按钮（对应 Web 版 .btn-pill）。
-private struct TripPillButton: View {
-    let title: String
-    var systemImage: String?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                if let systemImage {
-                    Image(systemName: systemImage).font(Theme.body(12, weight: .bold))
-                }
-                Text(title).font(Theme.body(12, weight: .bold))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .foregroundStyle(Theme.card)
-            .padding(.horizontal, 14)
-            .frame(height: 44)
-            .background(Theme.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .shadow(color: Theme.shadow, radius: 10, y: 6)
-        }
-        .buttonStyle(.plain)
-    }
-}
 
 /// 卡片内行间细线（对应 Web 版 .row 的 border-bottom）。
 private struct TripHairLine: View {

@@ -175,7 +175,6 @@ model.privacyHidden   // 金额隐私（只能经 Face ID 切换）
 model.accountFilter: Int?   // 全局账号筛选（nil = 全部）
 model.orderQuery / model.orderChip / model.payBucket / model.statsPeriod
 model.selectedDay / model.tripMonth
-model.selectedTab          // 当前标签页（AppTab：home/trip/orders/pay/stats）
 model.settingsPresented       // 设置页 sheet
 
 model.filteredOrders / model.filteredPayments   // 已按账号筛选
@@ -206,11 +205,19 @@ try await model.setMedalRules(MedalRules)   // 先校验再落库，改完历史
 model.showToast("文案")
 
 // 提示条宿主仲裁（ToastHost.swift 用）
-model.registerToastHost(UUID) / model.unregisterToastHost(UUID)
-model.activeToastHostID: UUID?        // 当前该显示提示条的宿主（栈顶）
+nav.registerToastHost(UUID) / nav.unregisterToastHost(UUID)
+nav.activeToastHostID: UUID?        // 当前该显示提示条的宿主（栈顶）
 ```
 
-**跨标签跳转**：直接改 `model.selectedTab`（`.home` / `.trip` / `.orders` / `.pay` / `.stats`），
+**`NavigationState`（`nav`）**：标签页选择与提示条宿主栈单独一个 `ObservableObject`，
+经 `.environmentObject(nav)` 注入。切 Tab、登记/注销宿主只让订阅它的视图失效，
+不会连带把五个标签页里所有读 `model` 的页面全部重算一遍。
+
+```swift
+nav.selectedTab          // 当前标签页（AppTab：home/trip/orders/pay/stats）
+```
+
+**跨标签跳转**：直接改 `nav.selectedTab`（`.home` / `.trip` / `.orders` / `.pay` / `.stats`），
 不要弹「请在底部切到…」这种提示——选中态在状态中枢里，任何页面都能切。
 跳转前先预置目标页的筛选状态（如 `model.statsPeriod = "M"`、`model.payBucket = "over"`）。
 
@@ -298,7 +305,11 @@ someView.toastHost()
 someHeader.toastTopAnchor()
 ```
 
-- `toastHost()` 的宿主在 `AppModel.toastHostStack` 里登记；同一时刻只有栈顶（最上层）宿主渲染提示条。
+- `toastHost()` 的宿主在 `NavigationState.toastHostStack` 里登记；同一时刻只有栈顶（最上层）宿主渲染提示条。
+- 标签页用 `toastHost(tab:)`：宿主常驻、不进栈，靠 `nav.selectedTab` 判定是否渲染。
+  只有当前标签页且栈空（没有 sheet / 详情页宿主压着）时才画。
+  不要回到「只在当前标签页挂宿主」的条件写法：切 Tab 时 if/else 分支一翻转，
+  SwiftUI 认定视图身份变了，旧页销毁、新页从零重建。
 - 顶层是 `RootView`，各 sheet 内容各自是独立宿主；sheet 打开时它压过根层宿主，关闭后根层恢复。
 - `toastTopAnchor()` 用 `PreferenceKey` 上报顶栏高度，宿主读它决定下沉量；顶栏文案或字号变了也不会压住标题。
 

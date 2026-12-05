@@ -48,7 +48,7 @@ struct AccountFormView: View {
     var body: some View {
         ZStack {
             ScreenBackground()
-            ScrollView {
+            PageScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     VStack(alignment: .leading, spacing: 0) {
@@ -100,6 +100,7 @@ struct AccountFormView: View {
                             .padding(.top, 9)
                         }
                     }
+
                     .padding(.horizontal, 20)
                     .padding(.bottom, 34)
                 }
@@ -175,6 +176,7 @@ struct AccountFormView: View {
                             .padding(.vertical, 9)
                             .background(Theme.paperDeep.opacity(0.8), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                     }
+                    .frame(minHeight: 44)
                     .buttonStyle(.plain)
                     .disabled(avatar == nil)
                     .opacity(avatar == nil ? 0.45 : 1)
@@ -262,6 +264,7 @@ struct AccountFormView: View {
                         Circle().stroke(Color.black.opacity(0.06), lineWidth: 1)
                     }
                 }
+                .frame(minHeight: 44)
                 .buttonStyle(.plain)
                 .accessibilityLabel(swatch.name)
             }
@@ -294,6 +297,7 @@ struct AccountFormView: View {
                         .padding(.vertical, 7)
                         .background(item == level ? Theme.brandSoft : Theme.paperDeep, in: Capsule())
                 }
+                .frame(minHeight: 44)
                 .buttonStyle(.plain)
                 .accessibilityLabel("对外等级 \(item.title)")
                 .accessibilityIdentifier("account.level.\(item.rawValue)")

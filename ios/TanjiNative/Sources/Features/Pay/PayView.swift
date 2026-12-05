@@ -38,7 +38,7 @@ struct PayView: View {
     var body: some View {
         ZStack {
             ScreenBackground()
-            ScrollView {
+            PageScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     AccountFilterBar()
@@ -62,20 +62,25 @@ struct PayView: View {
                 RemindLogView(order: order) { }
             }
         }
+        .navigationTitle("收款")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Task { await model.toggleAmountPrivacy() }
+                } label: {
+                    Image(systemName: model.privacyHidden ? "eye.slash" : "eye")
+                }
+                .accessibilityLabel(model.privacyHidden ? "显示金额" : "隐藏金额")
+            }
+        }
     }
 
     // MARK: - 顶栏
 
+    /// 导航大标题由系统导航栏承担，这里只放标题说不完的那句话。
     private var header: some View {
-        AppHeader(eyebrow: "Cash flow / 账期自拍摄日起算",
-                  title: "收款",
-                  subtitle: "钱要收回，过程也要留得清。") {
-            IconButton(systemName: model.privacyHidden ? "eye.slash" : "eye",
-                       active: model.privacyHidden,
-                       accessibility: model.privacyHidden ? "显示金额" : "隐藏金额") {
-                Task { await model.toggleAmountPrivacy() }
-            }
-        }
+        ScreenIntro(subtitle: "钱要收回，过程也要留得清。")
     }
 
     // MARK: - 待收款总额（money-hero）
@@ -86,11 +91,11 @@ struct PayView: View {
             Text("Outstanding / 待收款总额")
                 .font(Theme.body(9.5, weight: .heavy))
                 .tracking(1.5)
-                .foregroundStyle(Theme.card.opacity(0.58))
+                .foregroundStyle(Theme.onHero.opacity(0.58))
             MoneyText(value: totalDue,
                       masked: model.privacyHidden,
                       font: Theme.display(40),
-                      color: Theme.card)
+                      color: Theme.onHero)
                 .padding(.top, 9)
                 .padding(.bottom, 13)
             PayFlowLayout(spacing: 6) {
@@ -111,8 +116,8 @@ struct PayView: View {
         }
         .padding(19)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.ink, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: Theme.ink.opacity(0.16), radius: 16, y: 8)
+        .background(Theme.heroSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .shadow(color: Theme.heroSurface.opacity(0.16), radius: 16, y: 8)
         .padding(.top, 4)
         .padding(.bottom, 14)
     }
@@ -130,8 +135,8 @@ struct PayView: View {
         let ink: Color
         switch tint {
         case .plain:
-            background = Theme.card.opacity(0.10)
-            ink = Theme.card.opacity(0.78)
+            background = Theme.onHero.opacity(0.10)
+            ink = Theme.onHero.opacity(0.78)
         case .red:
             background = Color(hex: "#C34F47").opacity(0.28)
             ink = Color(hex: "#FFD7CF")
@@ -490,6 +495,7 @@ private struct PayOrderCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
+                .frame(minHeight: 44)
                 .buttonStyle(.plain)
 
                 VStack(alignment: .trailing, spacing: 7) {
@@ -527,6 +533,7 @@ private struct PayOrderCard: View {
                         .padding(.vertical, 9)
                         .background(Theme.brandSoft, in: Capsule())
                 }
+                .frame(minHeight: 44)
                 .buttonStyle(.plain)
             }
         }
@@ -551,6 +558,7 @@ private struct PayCollectButton: View {
                 .padding(.vertical, 10)
                 .background(Theme.greenSoft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
     }
@@ -572,6 +580,7 @@ private struct PayFilterChip: View {
                 .background(on ? Theme.ink : Theme.card, in: Capsule())
                 .overlay(Capsule().stroke(on ? .clear : Theme.line, lineWidth: 1))
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
 }

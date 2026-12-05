@@ -42,7 +42,7 @@ struct ImportBackupView: View {
     var body: some View {
         ZStack {
             ScreenBackground()
-            ScrollView {
+            PageScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     VStack(alignment: .leading, spacing: 12) {
@@ -58,6 +58,7 @@ struct ImportBackupView: View {
                         .disabled(working)
                         .opacity(working ? 0.6 : 1)
                     }
+
                     .padding(.horizontal, 20)
                     .padding(.bottom, 34)
                 }
@@ -185,6 +186,7 @@ struct BackupExportMenu: View {
                                SettingsChevron()
                            })
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
         // 稳定的可访问性标识：按钮的可访问性标签是「标题 + 副标题」的拼接串，
         // 靠标识定位比靠文案稳（UI 测试、辅助功能都用得上）。

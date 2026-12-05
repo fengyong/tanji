@@ -18,6 +18,10 @@ tests/.harness.bundle.js
 # 纯原生 iOS:xcodegen 生成产物不入库（改 project.yml 后重新 generate）
 ios/TanjiNative/TanjiNative.xcodeproj/
 
+# 纯原生 iOS:自测截图（selftest-screenshots.sh 可重拍）与评审工具输出不入库
+ios/TanjiNative/screenshots/
+ios/TanjiNative/spark-output/
+
 # Watchdog runtime artifacts
 watchdog/heartbeat.json
 watchdog/daemon-status.json

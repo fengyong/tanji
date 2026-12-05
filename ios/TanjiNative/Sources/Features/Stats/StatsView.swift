@@ -76,23 +76,9 @@ struct StatsView: View {
     var body: some View {
         ZStack {
             ScreenBackground()
-            ScrollView {
+            PageScroll(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    AppHeader(eyebrow: "Overview / 打开即刷新",
-                              title: "统计",
-                              subtitle: "看清收入，也看清还有多少没收回来。") {
-                        HStack(spacing: 8) {
-                            IconButton(systemName: model.privacyHidden ? "eye.slash" : "eye",
-                                       active: model.privacyHidden,
-                                       accessibility: model.privacyHidden ? "显示金额" : "隐藏金额") {
-                                Task { await model.toggleAmountPrivacy() }
-                            }
-                            IconButton(systemName: "gearshape",
-                                       accessibility: "打开设置") {
-                                model.settingsPresented = true
-                            }
-                        }
-                    }
+                    ScreenIntro(subtitle: "看清收入，也看清还有多少没收回来。")
 
                     AccountFilterBar()
 
@@ -163,6 +149,25 @@ struct StatsView: View {
                 .padding(.bottom, 28)
             }
             .scrollIndicators(.hidden)
+        }
+        .navigationTitle("统计")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    Task { await model.toggleAmountPrivacy() }
+                } label: {
+                    Image(systemName: model.privacyHidden ? "eye.slash" : "eye")
+                }
+                .accessibilityLabel(model.privacyHidden ? "显示金额" : "隐藏金额")
+
+                Button {
+                    model.settingsPresented = true
+                } label: {
+                    Image(systemName: "gearshape")
+                }
+                .accessibilityLabel("打开设置")
+            }
         }
     }
 

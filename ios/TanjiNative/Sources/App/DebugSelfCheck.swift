@@ -7,6 +7,8 @@ import Foundation
 ///   -tanji-export     启动后把三种导出各写一份到「探记」文件夹
 ///   -tanji-reset      启动后把当前数据空间重置成 Demo 种子（UI 测试用，保证每次跑的状态一样）
 ///   -tanji-privacy-hidden 启动后强制金额隐私（仅 UI 测试）
+///   -tanji-toast      启动后立刻弹一条提示条（截图自测玻璃浮层用）
+///   -tanji-form       启动后直接弹出「新建预约」表单（截图自测深色下的输入控件用）
 enum DebugSelfCheck {
     static var arguments: [String] { ProcessInfo.processInfo.arguments }
 
@@ -23,5 +25,18 @@ enum DebugSelfCheck {
     static var resetOnLaunch: Bool { arguments.contains("-tanji-reset") }
 
     static var forceAmountHidden: Bool { arguments.contains("-tanji-privacy-hidden") }
+
+    /// 启动后立刻弹一条提示条：截图自测玻璃浮层用。
+    static var showToastOnLaunch: Bool { arguments.contains("-tanji-toast") }
+
+    /// 启动后弹一条**不着色**的提示条。
+    ///
+    /// 提示条正式样式是「品牌墨绿着色的玻璃」，墨绿 tint 不透明度 0.88，
+    /// 静态截图里几乎看不出玻璃和实色胶囊的区别。这条开关去掉着色，
+    /// 露出系统玻璃原色（透底 + 边缘折射），用来肉眼确认 `glassEffect` 真的在渲染。
+    static var showPlainGlassToast: Bool { arguments.contains("-tanji-toast-clear") }
+
+    /// 启动后直接弹出新建预约表单：截图自测深色下的输入控件用。
+    static var openOrderForm: Bool { arguments.contains("-tanji-form") }
 }
 #endif

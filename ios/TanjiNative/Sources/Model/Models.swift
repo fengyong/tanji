@@ -220,6 +220,9 @@ struct MedalRules: Codable, Equatable {
 }
 
 /// 账号标识色板（与混合版一致：浅底 + 墨色）。
+///
+/// 每支色都有浅色 / 深色两套：深色外观下底色压暗、墨色提亮，
+/// 避免深色模式里出现一片刺眼的浅色色块。
 enum AccountPalette {
     struct Swatch {
         let name: String
@@ -228,14 +231,30 @@ enum AccountPalette {
     }
 
     static let swatches: [Swatch] = [
-        Swatch(name: "蜜橙", background: Color(hex: "#FFF3EC"), ink: Color(hex: "#E85D1F")),
-        Swatch(name: "雾蓝", background: Color(hex: "#EEF4FF"), ink: Color(hex: "#3E7BFA")),
-        Swatch(name: "抹茶", background: Color(hex: "#EDF7EF"), ink: Color(hex: "#339966")),
-        Swatch(name: "香芋", background: Color(hex: "#F4EEFB"), ink: Color(hex: "#8E5CD9")),
-        Swatch(name: "杏黄", background: Color(hex: "#FFF6E3"), ink: Color(hex: "#C97C10")),
-        Swatch(name: "玫瑰", background: Color(hex: "#FCEFF2"), ink: Color(hex: "#CE5478")),
-        Swatch(name: "黛青", background: Color(hex: "#EDF5F6"), ink: Color(hex: "#3D8CA0")),
-        Swatch(name: "卵石灰", background: Color(hex: "#F2F2F6"), ink: Color(hex: "#67676F"))
+        Swatch(name: "蜜橙",
+               background: Color.dynamic(light: "#FFF3EC", dark: "#3A231A"),
+               ink: Color.dynamic(light: "#E85D1F", dark: "#FF9A63")),
+        Swatch(name: "雾蓝",
+               background: Color.dynamic(light: "#EEF4FF", dark: "#17253A"),
+               ink: Color.dynamic(light: "#3E7BFA", dark: "#8FB4FF")),
+        Swatch(name: "抹茶",
+               background: Color.dynamic(light: "#EDF7EF", dark: "#172E20"),
+               ink: Color.dynamic(light: "#339966", dark: "#6FCF9E")),
+        Swatch(name: "香芋",
+               background: Color.dynamic(light: "#F4EEFB", dark: "#2A2136"),
+               ink: Color.dynamic(light: "#8E5CD9", dark: "#C3A3F0")),
+        Swatch(name: "杏黄",
+               background: Color.dynamic(light: "#FFF6E3", dark: "#33270F"),
+               ink: Color.dynamic(light: "#C97C10", dark: "#F0BC5C")),
+        Swatch(name: "玫瑰",
+               background: Color.dynamic(light: "#FCEFF2", dark: "#341E24"),
+               ink: Color.dynamic(light: "#CE5478", dark: "#F5A0B6")),
+        Swatch(name: "黛青",
+               background: Color.dynamic(light: "#EDF5F6", dark: "#17282B"),
+               ink: Color.dynamic(light: "#3D8CA0", dark: "#78C3D4")),
+        Swatch(name: "卵石灰",
+               background: Color.dynamic(light: "#F2F2F6", dark: "#26262B"),
+               ink: Color.dynamic(light: "#67676F", dark: "#AEAEB8"))
     ]
 
     static func swatch(_ index: Int?) -> Swatch {

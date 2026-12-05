@@ -19,7 +19,7 @@ struct AssignAccountView: View {
     var body: some View {
         ZStack {
             ScreenBackground()
-            ScrollView {
+            PageScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     VStack(alignment: .leading, spacing: 0) {
@@ -46,6 +46,7 @@ struct AssignAccountView: View {
                         .disabled(unassignedCount == 0 || selectedId == nil)
                         .opacity(unassignedCount == 0 || selectedId == nil ? 0.5 : 1)
                     }
+
                     .padding(.horizontal, 20)
                     .padding(.bottom, 34)
                 }
@@ -124,6 +125,7 @@ struct AssignAccountView: View {
                     .stroke(selected ? swatch.ink : Theme.line, lineWidth: 1)
             )
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
 

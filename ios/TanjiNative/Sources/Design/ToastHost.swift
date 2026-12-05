@@ -5,10 +5,11 @@ import SwiftUI
 /// 为什么不用 RootView 里的普通 overlay：
 /// 设置页、订单详情、收款表单都是 `.sheet` 呈现的，sheet 盖在 RootView 之上，
 /// 挂在 RootView 的提示条会被整块遮住（实测导出后只能看见状态栏下方露出的半截）。
-/// 所以每个能弹提示的页面层级都自己挂一个宿主，由 `AppModel` 的宿主栈仲裁，
+/// 所以每个能弹提示的页面层级都自己挂一个宿主，由 `NavigationState` 的宿主栈仲裁，
 /// 保证同一时刻只有最上面那层显示提示条。
 struct ToastHost: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var nav: NavigationState
 
     /// 本宿主的标识：入栈时登记，出栈时注销。
     @State private var hostID = UUID()
@@ -16,9 +17,17 @@ struct ToastHost: View {
     /// 顶栏高度：提示条落到顶栏下方，不压标题。
     var topInset: CGFloat = 0
 
+    /// 标签页宿主：不进宿主栈，靠 `selectedTab` 判定是否渲染。
+    var tab: AppTab?
+
+    private var isActive: Bool {
+        if let tab { return nav.selectedTab == tab && nav.activeToastHostID == nil }
+        return nav.activeToastHostID == hostID
+    }
+
     var body: some View {
         ZStack {
-            if let toast = model.toastMessage, model.activeToastHostID == hostID {
+            if let toast = model.toastMessage, isActive {
                 ToastOverlay(message: toast)
                     .padding(.top, 8 + topInset)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -26,30 +35,61 @@ struct ToastHost: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .allowsHitTesting(false)
-        .onAppear { model.registerToastHost(hostID) }
-        .onDisappear { model.unregisterToastHost(hostID) }
+        .onAppear { if tab == nil { nav.registerToastHost(hostID) } }
+        .onDisappear { if tab == nil { nav.unregisterToastHost(hostID) } }
         .animation(.easeInOut(duration: 0.2), value: model.toastMessage)
     }
 }
 
 /// 顶部提示条（对应 Web 版 `.toast`）。
+///
+/// 它是浮在内容之上的**瞬时功能层**元素，按 HIG 的分层口径属于玻璃该出现的地方：
+/// 内容层（卡片、列表行）保持实体色，只有浮层用材质。
+/// 玻璃用品牌墨绿着色，是为了在任意内容上都保住白字的对比度。
 struct ToastOverlay: View {
     let message: String
+
+    /// 玻璃对照模式：不加品牌墨绿着色，露出系统玻璃原色（仅 Debug 调试入口）。
+    private var isPlainGlass: Bool {
+        #if DEBUG
+        return DebugSelfCheck.showPlainGlassToast
+        #else
+        return false
+        #endif
+    }
 
     var body: some View {
         Text(message)
             .font(Theme.body(13, weight: .semibold))
-            .foregroundStyle(Theme.card)
+            .foregroundStyle(isPlainGlass ? Theme.ink : Theme.onHero)
             .multilineTextAlignment(.center)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16)
             .padding(.vertical, 11)
             .frame(maxWidth: 340)
-            // 接近不透明：半透明会让底下的标题透出来，两层文字叠着看不清。
-            .background(Theme.ink.opacity(0.97), in: Capsule())
-            .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+            .toastSurface(plainGlass: isPlainGlass)
             .padding(.horizontal, 24)
+    }
+}
+
+private extension View {
+    /// iOS 26+ 用 Liquid Glass（品牌墨绿着色，白字始终可读）；
+    /// iOS 17–25 没有玻璃，回退到近乎不透明的实色胶囊。
+    ///
+    /// `plainGlass` 只给调试对照用：不着色，露出玻璃原色。
+    @ViewBuilder
+    func toastSurface(plainGlass: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            if plainGlass {
+                self.glassEffect(Glass.regular, in: .capsule)
+            } else {
+                self.glassEffect(Glass.regular.tint(Theme.heroSurface.opacity(0.88)), in: .capsule)
+            }
+        } else {
+            self.background(Theme.heroSurface.opacity(0.97), in: Capsule())
+                .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+        }
     }
 }
 
@@ -84,19 +124,30 @@ extension View {
     /// 这样无论提示是在标签页里触发、还是在设置页 / 详情页里触发，都能看见。
     /// 顶栏标了 `toastTopAnchor()` 的话，提示条会自动避让。
     func toastHost() -> some View {
-        modifier(ToastHostModifier())
+        modifier(ToastHostModifier(tab: nil))
+    }
+
+    /// 标签页用的宿主：始终挂在页面里，只靠 `selectedTab` 决定渲染哪一个。
+    ///
+    /// 标签页里提示条要落在**导航栏下方**，所以宿主不能挂在标签页外面
+    /// （那样会盖住导航栏）。原来只有当前标签页才挂宿主，切 Tab 时 if/else 分支一翻转，
+    /// SwiftUI 认定视图身份变了，旧页销毁、新页从零重建；宿主栈的登记/注销还会让全 app 重算。
+    /// 现在五个标签页各挂一个常驻宿主，谁可见由 `selectedTab` 判定，切换不再重建页面。
+    func toastHost(tab: AppTab) -> some View {
+        modifier(ToastHostModifier(tab: tab))
     }
 }
 
 /// 提示条宿主修饰器：读顶栏高度 → 渲染提示条。
 private struct ToastHostModifier: ViewModifier {
     @State private var topInset: CGFloat = 0
+    var tab: AppTab?
 
     func body(content: Content) -> some View {
         content
             .onPreferenceChange(ToastTopInsetKey.self) { topInset = $0 }
             .overlay {
-                ToastHost(topInset: topInset)
+                ToastHost(topInset: topInset, tab: tab)
             }
     }
 }

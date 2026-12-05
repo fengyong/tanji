@@ -38,12 +38,10 @@ struct OrdersView: View {
     var body: some View {
         ZStack {
             ScreenBackground()
-            ScrollView {
+            PageScroll {
                 VStack(alignment: .leading, spacing: 12) {
                     header
                     AccountFilterBar()
-                    SearchField(text: $model.orderQuery,
-                                placeholder: "搜索商家 / 地点 / 联系人 / 备注")
                     SegmentedTabs(items: Self.chipItems, selection: chipSelection)
                     listContent
                 }
@@ -59,25 +57,36 @@ struct OrdersView: View {
                 OrderFormView(order: nil)
             }
         }
+        .navigationTitle("订单")
+        .navigationBarTitleDisplayMode(.large)
+        // 搜索交给系统：它在导航栏里有固定位置，也自带深浅色与动态字号适配。
+        .searchable(text: $model.orderQuery,
+                    placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: "搜索商家 / 地点 / 联系人 / 备注")
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    Task { await model.toggleAmountPrivacy() }
+                } label: {
+                    Image(systemName: model.privacyHidden ? "eye.slash" : "eye")
+                }
+                .accessibilityLabel(model.privacyHidden ? "显示金额" : "隐藏金额")
+
+                Button {
+                    sheet = .newOrder
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("新建预约")
+            }
+        }
     }
 
     // MARK: - 顶栏
 
+    /// 导航大标题由系统导航栏承担，这里只放标题说不完的那句话。
     private var header: some View {
-        AppHeader(eyebrow: "Work / 交付与资金双轨",
-                  title: "订单",
-                  subtitle: "\(baseOrders.count) 笔订单 · 点一行推进下一步") {
-            HStack(spacing: 8) {
-                IconButton(systemName: model.privacyHidden ? "eye.slash" : "eye",
-                           active: model.privacyHidden,
-                           accessibility: model.privacyHidden ? "显示金额" : "隐藏金额") {
-                    Task { await model.toggleAmountPrivacy() }
-                }
-                OrderPillButton(title: "预约", systemImage: "plus") {
-                    sheet = .newOrder
-                }
-            }
-        }
+        ScreenIntro(subtitle: "\(baseOrders.count) 笔订单 · 点一行推进下一步")
     }
 
     // MARK: - 列表
@@ -301,32 +310,6 @@ private enum OrderStep {
 
 // MARK: - 小控件
 
-/// 顶栏药丸按钮（对应 Web 版 .btn-pill）。
-private struct OrderPillButton: View {
-    let title: String
-    var systemImage: String?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                if let systemImage {
-                    Image(systemName: systemImage).font(Theme.body(12, weight: .bold))
-                }
-                Text(title).font(Theme.body(12, weight: .bold))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .foregroundStyle(Theme.card)
-            .padding(.horizontal, 14)
-            .frame(height: 44)
-            .background(Theme.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .shadow(color: Theme.shadow, radius: 10, y: 6)
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 /// 行内推进按钮（对应 Web 版 .mini-btn）。
 private struct OrderStepButton: View {
     let title: String
@@ -341,6 +324,7 @@ private struct OrderStepButton: View {
                 .padding(.vertical, 9)
                 .background(Theme.brandSoft, in: Capsule())
         }
+        .frame(minHeight: 44)
         .buttonStyle(.plain)
     }
 }

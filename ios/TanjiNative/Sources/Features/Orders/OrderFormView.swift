@@ -89,7 +89,7 @@ struct OrderFormView: View {
     var body: some View {
         ZStack {
             ScreenBackground()
-            ScrollView {
+            PageScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     VStack(alignment: .leading, spacing: 0) {
@@ -190,6 +190,7 @@ struct OrderFormView: View {
                         }
                         .padding(.top, 18)
                     }
+
                     .padding(.horizontal, 20)
                     .padding(.bottom, 30)
                 }
@@ -314,6 +315,7 @@ struct OrderFormView: View {
                                             in: Capsule())
                                 .overlay(Capsule().stroke(provider == item ? .clear : Theme.line, lineWidth: 1))
                         }
+                        .frame(minHeight: 44)
                         .buttonStyle(.plain)
                     }
                 }
@@ -323,7 +325,7 @@ struct OrderFormView: View {
                 .font(Theme.body(13))
                 .foregroundStyle(Theme.ink)
                 .padding(.horizontal, 12)
-                .frame(height: 44)
+                .frame(minHeight: 44)
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.line, lineWidth: 1))
                 .onChange(of: providerCustom) { _, newValue in
@@ -456,7 +458,7 @@ struct OrderFormView: View {
                 .font(Theme.body(12.5, weight: .bold))
                 .foregroundStyle(tint)
                 .frame(maxWidth: .infinity)
-                .frame(height: 44)
+                .frame(minHeight: 44)
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.line, lineWidth: 1))
         }

@@ -10,6 +10,8 @@ options:
   # 因此 deployment target 锁定 iOS 17.0,不再向下兼容更低机型/更低系统。
   # 代价:可以直接用 iOS 17+ 的 API(如 onChange(of:initial:) 双参版、
   # scrollClipDisabled、Chart 的 plotFrame),不必写 @available 双轨分支。
+  # 例外:Liquid Glass 是 iOS 26 才有的 API,玻璃浮层那一处必须写
+  # `#available(iOS 26.0, *)` 分支(iOS 17-25 回退到材质模糊)。
   deploymentTarget:
     iOS: "17.0"
 
@@ -45,9 +47,9 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UIApplicationSupportsIndirectInputEvents: true
-        # 视觉只有浅色暖纸一套（Theme 全部写死浅色）；不锁定的话，系统深色模式下
-        # 未显式设色的 TextField/DatePicker 会用白色文字，落在米色背景上不可见。
-        UIUserInterfaceStyle: Light
+        # 视觉支持浅色与深色两套：主题色都是动态色（Color.dynamic），
+        # 不再锁死浅色。之前锁浅色是因为未显式设色的 TextField/DatePicker
+        # 在深色下会用白字落在米色背景上；现在这些控件都显式设了前景色。
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
