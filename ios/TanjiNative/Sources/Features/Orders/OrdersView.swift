@@ -43,6 +43,7 @@ struct OrdersView: View {
                     header
                     AccountFilterBar()
                     SegmentedTabs(items: Self.chipItems, selection: chipSelection)
+                    inheritedFilterNotice
                     listContent
                 }
                 .padding(.horizontal, 16)
@@ -86,6 +87,42 @@ struct OrdersView: View {
 
     // MARK: - 列表
 
+    /// 别处跳过来时带的筛选（待发片 / 待收款 / 已逾期）在工作线分段里没有对应项。
+    /// 不显出来的话，列表被筛过、分段却一个都没亮，看不出为什么少了单。
+    private static let inheritedChipNames = [
+        "doing": "待发片（后期中 + 发片中）",
+        "unpaid": "待收款",
+        "over": "已逾期"
+    ]
+
+    @ViewBuilder
+    private var inheritedFilterNotice: some View {
+        if let name = Self.inheritedChipNames[model.orderChip] {
+            HStack(spacing: 8) {
+                Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                    .font(Theme.body(13, weight: .semibold))
+                    .foregroundStyle(Theme.brandInk)
+                Text("只看：\(name)")
+                    .font(Theme.body(12, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                Spacer(minLength: 0)
+                Button {
+                    model.orderChip = "all"
+                } label: {
+                    Text("清除")
+                        .font(Theme.body(12, weight: .bold))
+                        .foregroundStyle(Theme.brandInk)
+                        .frame(minHeight: 44)
+                }
+                .accessibilityLabel("清除筛选，看全部订单")
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 2)
+            .background(Theme.brandSoft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .accessibilityElement(children: .contain)
+        }
+    }
+
     /// 分段选中值：写入时用工作线名；读取时把别处写入的 Web key 映射到对应分段，
     /// 这样别的页面把 model.orderChip 设成「wait / done」时，分段仍能高亮。
     private var chipSelection: Binding<String> {
@@ -108,7 +145,7 @@ struct OrdersView: View {
                        ? "这个分类暂时没有订单"
                        : "没有找到匹配的订单",
                        subtitle: model.orderQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                       ? "点右上角「预约」新建一笔"
+                       ? "点右上角「+」新建一笔"
                        : nil)
             .padding(.top, 18)
         } else {

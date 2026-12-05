@@ -83,7 +83,8 @@ struct TripView: View {
 
     /// 导航大标题由系统导航栏承担，这里只放标题说不完的那句话。
     private var header: some View {
-        ScreenIntro(subtitle: "左右滑动切日 · 点日期查看当天安排")
+        // 原生版没有「左右滑动切日」手势（见文件头注释），别再写会让人去滑的提示。
+        ScreenIntro(subtitle: "点日期查看当天安排 ·「未来 7 天」横条可左右滑")
     }
 
     // MARK: - 月历网格
@@ -93,7 +94,8 @@ struct TripView: View {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .center, spacing: 12) {
-                        Text("\(year)年 \(month)月")
+                        // verbatim：普通插值会把年份按数字格式化成「2,026 年」。
+                        Text(verbatim: "\(year)年 \(month)月")
                             .font(Theme.display(20, weight: .bold))
                             .foregroundStyle(Theme.ink)
                             .lineLimit(1)
@@ -119,6 +121,14 @@ struct TripView: View {
             }
             .padding(.vertical, 8)
             monthGrid
+            // 图例：小圆点和角标都是纯图形，不说明的话看不出是什么意思。
+            Text("小圆点 ＝ 当天预约数　角标 ＝ 单日勋章（门槛见「设置 › 勋章门槛」）")
+                .font(Theme.body(9.5))
+                .foregroundStyle(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
+                .padding(.top, 10)
+                .accessibilityLabel("图例：日期下方的小圆点表示当天预约数；右上角的角标表示当天达成的勋章，门槛在设置的勋章门槛里")
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -303,7 +313,7 @@ struct TripView: View {
             .padding(.bottom, 10)
             .padding(.horizontal, 2)
             if monthDays.isEmpty {
-                Text("\(month) 月暂无档期 · 点右上角「预约」新增")
+                Text("\(month) 月暂无档期 · 点右上角「+」新增")
                     .font(Theme.body(12))
                     .foregroundStyle(Theme.sub)
                     .frame(maxWidth: .infinity)
