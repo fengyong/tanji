@@ -65,12 +65,7 @@ struct OrdersView: View {
                     prompt: "搜索商家 / 地点 / 联系人 / 备注")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    Task { await model.toggleAmountPrivacy() }
-                } label: {
-                    Image(systemName: model.privacyHidden ? "eye.slash" : "eye")
-                }
-                .accessibilityLabel(model.privacyHidden ? "显示金额" : "隐藏金额")
+                PrivacyToggleButton()
 
                 Button {
                     sheet = .newOrder

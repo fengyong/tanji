@@ -68,12 +68,7 @@ struct SettingsView: View {
                     .accessibilityLabel("关闭")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Task { await model.toggleAmountPrivacy() }
-                    } label: {
-                        Image(systemName: model.privacyHidden ? "eye.slash" : "eye")
-                    }
-                    .accessibilityLabel(model.privacyHidden ? "显示金额" : "隐藏金额")
+                    PrivacyToggleButton()
                 }
             }
         }

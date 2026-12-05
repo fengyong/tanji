@@ -141,4 +141,45 @@ final class TanjiNativeUITests: XCTestCase {
         let saved = app.staticTexts["已保存到「文件 › 探记」"]
         XCTAssertTrue(saved.waitForExistence(timeout: 8), "导出后应提示文件落在「探记」文件夹")
     }
+
+    /// 账号归属是逐单勾选的多选：能看到是哪些单、能全不选、按钮写明改挂几笔。
+    func testAssignAccountListsOrdersWithCheckboxes() {
+        tabBarButton("统计").tap()
+        let gear = app.buttons["打开设置"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 6))
+        gear.tap()
+
+        // Demo 种子没有账号：先建一个，归属入口才会出现。
+        let add = app.buttons["account.add"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 6), "设置页应有「添加」账号入口")
+        add.tap()
+        let nameField = app.textFields["account.field.name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 6))
+        nameField.tap()
+        nameField.typeText("TestAcct\n")
+        app.buttons["account.save"].firstMatch.tap()
+
+        let entry = button(containing: "批量改挂")
+        XCTAssertTrue(entry.waitForExistence(timeout: 8), "有未指定账号的订单时应出现「批量改挂」入口")
+        entry.tap()
+
+        let action = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "改挂选中的")
+        ).firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout: 6), "应出现「改挂选中的 N 笔」按钮")
+        XCTAssertTrue(action.isEnabled, "默认全选，按钮应可点")
+        let checked = app.buttons.matching(NSPredicate(format: "value == %@", "已选中"))
+        XCTAssertGreaterThan(checked.count, 0, "订单行应逐条带勾选状态")
+
+        button(containing: "全不选").tap()
+        XCTAssertFalse(action.isEnabled, "全不选后按钮应置灰")
+
+        button(containing: "全选").tap()
+        XCTAssertTrue(action.isEnabled, "全选后按钮恢复可点")
+        action.tap()
+
+        XCTAssertTrue(app.staticTexts["设置"].waitForExistence(timeout: 8), "全部挂完后应回到设置页")
+        sleep(1)
+        XCTAssertFalse(entry.exists, "没有未指定订单后入口应消失")
+    }
 }

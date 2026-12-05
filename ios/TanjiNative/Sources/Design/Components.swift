@@ -241,6 +241,27 @@ struct PrimaryButton: View {
     }
 }
 
+/// 金额隐私开关：各页工具栏里的「眼睛」。
+///
+/// 六个页面共用一份，图标、粗细、选中态才一致。
+/// 金额可见时用细字重的眼睛，和旁边的分享、加号粗细一致；
+/// 隐藏后换成实体的「已隐藏」眼睛，一眼看得出金额是打码的。
+struct PrivacyToggleButton: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Button {
+            Task { await model.toggleAmountPrivacy() }
+        } label: {
+            Image(systemName: model.privacyHidden ? "eye.slash.fill" : "eye")
+                .font(.body.weight(model.privacyHidden ? .regular : .light))
+        }
+        .accessibilityLabel(model.privacyHidden ? "显示金额" : "隐藏金额")
+        .accessibilityValue(model.privacyHidden ? "金额已隐藏" : "金额可见")
+        .accessibilityIdentifier("privacy.toggle")
+    }
+}
+
 /// 次按钮：系统 bordered 样式。
 struct GhostButton: View {
     let title: String
@@ -339,37 +360,53 @@ struct RowItem<Leading: View, Trailing: View>: View {
 }
 
 /// 账号标识（头像 + 昵称）。
+///
+/// `compact` 用在列表行的标签堆里。两种模式都带昵称——只画头像的话，
+/// 多账号时分不清是哪个号。昵称过长会截断：标签按理想宽度排进流式布局，
+/// 不设上限会把整行撑出去。
 struct AccountBadge: View {
     let account: Account?
     var compact: Bool = false
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// 紧凑模式下昵称最多显示几个字。
+    private var nameLimit: Int {
+        guard compact else { return Int.max }
+        return typeSize.isAccessibilitySize ? 4 : 8
+    }
+
     var body: some View {
         if let account {
             let swatch = AccountPalette.swatch(account.color)
+            let side: CGFloat = compact ? 22 : 20
             HStack(spacing: 5) {
                 if let avatar = account.avatar, let image = ImageTools.image(fromDataURL: avatar) {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: compact ? 16 : 20, height: compact ? 16 : 20)
+                        .frame(width: side, height: side)
                         .clipShape(Circle())
                 } else {
                     Text(String(account.name.prefix(1)))
-                        .font(Theme.body(compact ? 9 : 11, weight: .bold))
+                        .font(Theme.body(compact ? 12 : 11, weight: .bold))
                         .foregroundStyle(swatch.ink)
-                        .frame(width: compact ? 16 : 20, height: compact ? 16 : 20)
+                        .frame(width: side, height: side)
                         .background(swatch.background, in: Circle())
                 }
-                if !compact {
-                    Text(account.name)
-                        .font(Theme.body(11, weight: .semibold))
-                        .foregroundStyle(swatch.ink)
-                        .lineLimit(1)
-                }
+                Text(account.name.count <= nameLimit
+                     ? account.name
+                     : String(account.name.prefix(nameLimit)) + "…")
+                    .font(Theme.body(11, weight: .semibold))
+                    .foregroundStyle(compact ? Theme.ink : swatch.ink)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: compact, vertical: false)
             }
-            .padding(.horizontal, compact ? 0 : 7)
-            .padding(.vertical, compact ? 0 : 3)
-            .background(compact ? .clear : swatch.background, in: Capsule())
+            .padding(.horizontal, compact ? 8 : 7)
+            .padding(.vertical, compact ? 2.5 : 3)
+            .background(swatch.background, in: Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("账号 \(account.name)")
         } else {
             Chip(text: "未指定", ink: Theme.sub, background: Theme.paperDeep)
         }
@@ -409,15 +446,16 @@ struct OrderRow: View {
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 11) {
-                if let account {
-                    AccountBadge(account: account, compact: true)
-                }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(order.store)
                         .font(Theme.body(15, weight: .bold))
                         .foregroundStyle(Theme.ink)
                         .lineLimit(1)
                     WrapLayout(spacing: 6, lineSpacing: 6) {
+                        // 账号标签带昵称，放在标签堆里而不是行首：行首会挤掉店名的宽度。
+                        if let account {
+                            AccountBadge(account: account, compact: true)
+                        }
                         if !work.isEmpty { Chip.work(work) }
                         if !pay.isEmpty { Chip.pay(pay) }
                         Chip(text: order.cat)

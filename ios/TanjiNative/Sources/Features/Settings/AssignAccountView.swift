@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 批量把未指定账号的订单改挂到某个账号。
 ///
-/// 订单逐条勾选（默认全选，可全选 / 全不选），再选目标账号，点「改挂选中的 N 笔」。
+/// 订单逐条勾选（默认全选，可全选 / 全不选），再选目标账号，点底部的「改挂选中的 N 笔」。
 /// 改完如果还有没指定的，留在本页接着改下一批；全部挂完才关闭。
 struct AssignAccountView: View {
     var onSaved: (() -> Void)?
@@ -39,24 +39,30 @@ struct AssignAccountView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("勾选要改挂的订单，再选一个账号。个别挂错的，之后可在订单编辑里单独修改。")
+                        Text("先选账号，再勾选要改挂的订单。个别挂错的，之后可在订单编辑里单独修改。")
                             .font(Theme.body(10.5))
                             .foregroundStyle(Theme.sub)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 2)
                             .padding(.bottom, 12)
-                        orderSection
                         accountSection
-                        PrimaryButton(title: actionTitle) {
-                            run()
-                        }
-                        .padding(.top, 18)
-                        .disabled(!canRun)
+                        orderSection
                     }
                     .padding(.horizontal, 20)
-                    .padding(.bottom, 34)
+                    .padding(.bottom, 24)
                 }
             }
+        }
+        // 按钮钉在底部：订单多的时候不用滚到最后才够得着。
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            PrimaryButton(title: actionTitle) {
+                run()
+            }
+            .disabled(!canRun)
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .background(.regularMaterial)
         }
         // 弹层自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住。
         .toastHost()
@@ -119,6 +125,7 @@ struct AssignAccountView: View {
                 }
             }
             .padding(.horizontal, 2)
+            .padding(.top, 18)
             if unassigned.isEmpty {
                 EmptyState(title: "没有未指定的订单",
                            subtitle: "所有订单都已经挂上账号了")
@@ -179,7 +186,6 @@ struct AssignAccountView: View {
                 .font(Theme.body(12, weight: .bold))
                 .foregroundStyle(Theme.ink)
                 .padding(.horizontal, 2)
-                .padding(.top, 18)
             if model.accounts.isEmpty {
                 Text("还没有账号。先回到「我的账号」新建一个，再来改挂。")
                     .font(Theme.body(11))
