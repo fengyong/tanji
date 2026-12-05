@@ -352,10 +352,19 @@ final class AppModel: ObservableObject {
 
     /// 批量改挂：把未指定账号的订单全部挂到某个账号。
     func assignUnassigned(to accountId: Int) async {
-        for index in data.orders.indices where data.orders[index].accountId == nil {
+        let ids = Set(data.orders.filter { $0.accountId == nil }.map(\.id))
+        await assignOrders(ids: ids, to: accountId)
+    }
+
+    /// 批量改挂：把勾选的订单挂到某个账号（账号归属页逐条勾选用）。
+    /// 返回是否落盘成功；失败时调用方不得提示成功。
+    @discardableResult
+    func assignOrders(ids: Set<Int>, to accountId: Int) async -> Bool {
+        guard !ids.isEmpty else { return false }
+        for index in data.orders.indices where ids.contains(data.orders[index].id) {
             data.orders[index].accountId = accountId
         }
-        await save()
+        return await save()
     }
 
     // MARK: - 订单

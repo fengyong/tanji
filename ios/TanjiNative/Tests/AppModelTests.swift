@@ -155,4 +155,24 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(model.isMultiAccount, "只剩一个账号也必须保留切回全部的入口")
         XCTAssertNil(model.order(2)?.accountId)
     }
+
+    @MainActor
+    func testAssignOrdersOnlyMovesSelectedUnassignedOrders() async throws {
+        let store = makeStore()
+        let data = AppData(orders: [SampleOrder.make(id: 1), SampleOrder.make(id: 2), SampleOrder.make(id: 3)],
+                           accounts: [Account(id: 1, name: "甲")])
+        try store.persist(Snapshot(content: SnapshotContent(data: data), revision: 1,
+                                   savedAt: Format.isoString(), mode: DataSpace.work.rawValue), mode: .work)
+        let model = await loadedModel(store)
+
+        let saved = await model.assignOrders(ids: [2, 3], to: 1)
+
+        XCTAssertTrue(saved)
+        XCTAssertNil(model.order(1)?.accountId, "没勾选的订单不能被改挂")
+        XCTAssertEqual(model.order(2)?.accountId, 1)
+        XCTAssertEqual(model.order(3)?.accountId, 1)
+
+        let reloaded = await loadedModel(store)
+        XCTAssertEqual(reloaded.order(2)?.accountId, 1, "改挂结果要落盘")
+    }
 }
