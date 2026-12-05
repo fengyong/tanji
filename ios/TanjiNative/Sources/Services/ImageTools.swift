@@ -57,6 +57,31 @@ enum ImageTools {
         return dataURL(from: target, maxBytes: ImageStore.avatarLimit)
     }
 
+    /// 按取景框裁头像（`AvatarCropView` 确认时用）。
+    ///
+    /// 几何关系必须和裁剪页一致：图片先按「铺满 viewport 的基准尺寸」居中摆好，
+    /// 再缩放 zoom、再平移 offset；取景框里露出来的那一块正方形就是要存的内容。
+    /// 返回 128pt 的正方形（像素数随屏幕倍率）。
+    static func croppedSquare(_ image: UIImage, zoom: CGFloat, offset: CGSize, viewport: CGFloat) -> UIImage {
+        let w = image.size.width, h = image.size.height
+        guard w > 0, h > 0, zoom > 0, viewport > 0 else { return squareCropped(image) }
+        let base = w >= h
+            ? CGSize(width: viewport * w / h, height: viewport)
+            : CGSize(width: viewport, height: viewport * h / w)
+        // 取景框中心落在图片的哪个点、盖住多宽（单位都是图片的点）。
+        let center = CGPoint(x: base.width / 2 - offset.width / zoom,
+                             y: base.height / 2 - offset.height / zoom)
+        let sideInImage = viewport / zoom
+        let origin = CGPoint(x: center.x - sideInImage / 2, y: center.y - sideInImage / 2)
+        let output: CGFloat = 128
+        let ratio = output / sideInImage
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: output, height: output))
+        return renderer.image { _ in
+            image.draw(in: CGRect(x: -origin.x * ratio, y: -origin.y * ratio,
+                                  width: w * ratio, height: h * ratio))
+        }
+    }
+
     /// 随手拍缩略图：长边 320 → JPEG（≤12KB）
     static func doorThumbDataURL(from image: UIImage) -> String? {
         let target = resized(image, maxDimension: 320)

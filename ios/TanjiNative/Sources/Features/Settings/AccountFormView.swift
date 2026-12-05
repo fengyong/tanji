@@ -4,7 +4,7 @@ import PhotosUI
 /// 新建 / 编辑账号（传 nil = 新建）。
 ///
 /// 复刻 Web 版 `src/app/accounts.js` 的 `sheet-account`：
-///   - 头像预览 + 相册选图（`ImageTools.avatarDataURL` 正方裁剪 128px 压缩）+ 移除头像；
+///   - 头像预览 + 相册选图（先弹 `AvatarCropView` 让用户定取景，再压成 128×128 JPEG dataURL）+ 移除头像；
 ///   - 昵称必填，手机号与抖音账号选填；
 ///   - 标识色板 8 色，选中打勾并显示色名；
 ///   - 保存 / 删除（删除后其名下订单变为「未指定」）。
@@ -29,6 +29,8 @@ struct AccountFormView: View {
     @State private var didApplyDefaultColor = false
     @State private var avatarGeneration = 0
     @State private var processingAvatar = false
+    /// 选完图先弹裁剪页，确认后才写进 `avatar`。
+    @State private var cropCandidate: CropCandidate?
     @State private var saving = false
 
     private var isEditing: Bool { account != nil }
@@ -114,9 +116,16 @@ struct AccountFormView: View {
         } message: {
             Text(deleteMessage)
         }
+        .fullScreenCover(item: $cropCandidate) { candidate in
+            AvatarCropView(image: candidate.image) { cropped in
+                avatar = ImageTools.dataURL(from: cropped, maxBytes: ImageStore.avatarLimit)
+            }
+        }
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
             loadAvatar(from: item)
+            // 清掉选择器的值：移除头像后再选同一张，选择器才会再次回调。
+            pickerItem = nil
         }
         .onAppear {
             // 新建账号的默认标识色：按已有账号数取色（与 Web 版 openAccount 同口径）。
@@ -181,7 +190,7 @@ struct AccountFormView: View {
                     .disabled(avatar == nil)
                     .opacity(avatar == nil ? 0.45 : 1)
                 }
-                Text("自动裁圆压缩，仅存本机")
+                Text("选完可拖动、缩放调整取景，仅存本机")
                     .font(Theme.body(10.5))
                     .foregroundStyle(Theme.sub)
                     .padding(.top, 7)
@@ -212,15 +221,14 @@ struct AccountFormView: View {
         .overlay(Circle().stroke(Theme.line, lineWidth: 1))
     }
 
-    /// 选完图 → 压缩成头像 dataURL。
+    /// 选完图 → 弹裁剪页，让用户自己定取景范围。
     private func loadAvatar(from item: PhotosPickerItem) {
         avatarGeneration += 1
         let generation = avatarGeneration
         processingAvatar = true
         Task {
             guard let data = try? await item.loadTransferable(type: Data.self),
-                  let image = UIImage(data: data),
-                  let encoded = ImageTools.avatarDataURL(from: image) else {
+                  let image = UIImage(data: data) else {
                 await MainActor.run {
                     guard generation == avatarGeneration else { return }
                     processingAvatar = false
@@ -230,8 +238,8 @@ struct AccountFormView: View {
             }
             await MainActor.run {
                 guard generation == avatarGeneration else { return }
-                avatar = encoded
                 processingAvatar = false
+                cropCandidate = CropCandidate(image: image)
             }
         }
     }
