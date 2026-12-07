@@ -33,8 +33,14 @@ struct OrderFormView: View {
     @State private var note = ""
     @State private var reviewResult = ""
     @State private var errorText: String?
-    /// 待撤销的收款（订单 id + 类型），二次确认后执行。
-    @State private var revokeTarget: (id: Int, kind: String)?
+    /// 表单里的确认弹窗：撤销收款（订单 id + 类型）/ 放弃未保存的修改。
+    /// 同一视图只挂一个 alert，所以统一成一个枚举。
+    @State private var formAlert: FormAlert?
+
+    private enum FormAlert {
+        case revokeReceipt(id: Int, kind: String)
+        case discardChanges
+    }
     /// 打开表单时的内容指纹（用于判断「有未保存的修改」）。
     @State private var initialFingerprint = ""
 
@@ -97,6 +103,7 @@ struct OrderFormView: View {
                         OrderFormRow(label: "品名 / 商家") {
                             TextField("如：澄川咖啡 · 滨江店", text: $store)
                                 .multilineTextAlignment(.trailing)
+                                .accessibilityIdentifier("order.field.store")
                         }
                         OrderFormRow(label: "地点") {
                             TextField("如：万象城 3 层", text: $location)
@@ -199,22 +206,60 @@ struct OrderFormView: View {
         // 弹层自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住。
         .storageAlertBar()
         .toastHost()
-        .alert("撤销\(revokeTarget?.kind ?? "")记录", isPresented: revokeBinding) {
-            Button("取消", role: .cancel) {}
-            Button("撤销记录", role: .destructive) {
-                guard let target = revokeTarget else { return }
-                Task {
-                    await model.toggleReceipt(orderId: target.id, kind: target.kind)
-                    model.showToast("已撤销\(target.kind)记录")
+        // 有未保存的修改时不让下滑直接关掉：只能点右上角关闭，并且会先确认。
+        .interactiveDismissDisabled(hasUnsavedChanges)
+        .alert(formAlertTitle, isPresented: formAlertBinding) {
+            // 按钮动作执行时 formAlert 可能已被置空（弹窗先关），
+            // 所以订单号和类型在这里就取出来，别留到动作里再读。
+            switch formAlert {
+            case .revokeReceipt(let id, let kind):
+                Button("取消", role: .cancel) {}
+                Button("撤销记录", role: .destructive) {
+                    Task {
+                        await model.toggleReceipt(orderId: id, kind: kind)
+                        model.showToast("已撤销\(kind)记录")
+                    }
                 }
+            case .discardChanges:
+                Button("继续编辑", role: .cancel) {}
+                Button("放弃修改", role: .destructive) { dismiss() }
+            case nil:
+                EmptyView()
             }
         } message: {
-            Text("撤销\(revokeTarget?.kind ?? "")记录并删除对应流水？仅用于纠正错误收款，不表示退款。")
+            switch formAlert {
+            case .revokeReceipt(_, let kind):
+                Text("撤销\(kind)记录并删除对应流水？仅用于纠正错误收款，不表示退款。")
+            case .discardChanges:
+                Text("已填的内容不会保存。")
+            case nil:
+                EmptyView()
+            }
         }
     }
 
-    private var revokeBinding: Binding<Bool> {
-        Binding(get: { revokeTarget != nil }, set: { if !$0 { revokeTarget = nil } })
+    private var formAlertBinding: Binding<Bool> {
+        Binding(get: { formAlert != nil }, set: { if !$0 { formAlert = nil } })
+    }
+
+    private var formAlertTitle: String {
+        switch formAlert {
+        case .revokeReceipt(_, let kind): return "撤销\(kind)记录"
+        case .discardChanges: return "放弃未保存的修改？"
+        case nil: return ""
+        }
+    }
+
+    /// 当前表单相对打开时有没有改动（与「有未保存的修改时不允许补记」同一口径）。
+    private var hasUnsavedChanges: Bool { draftFingerprint != initialFingerprint }
+
+    /// 关闭表单：有改动先确认，没改动直接关。
+    private func requestClose() {
+        if hasUnsavedChanges {
+            formAlert = .discardChanges
+        } else {
+            dismiss()
+        }
     }
 
     // MARK: - 顶栏
@@ -228,7 +273,7 @@ struct OrderFormView: View {
             }
             Spacer(minLength: 0)
             IconButton(systemName: "xmark", accessibility: "关闭") {
-                dismiss()
+                requestClose()
             }
         }
         .padding(.horizontal, 20)
@@ -442,7 +487,7 @@ struct OrderFormView: View {
         return Button {
             guard let order else { return }
             if received {
-                revokeTarget = (order.id, kind)
+                formAlert = .revokeReceipt(id: order.id, kind: kind)
             } else {
                 // Web 版：有未保存的修改时不允许补记（先保存再补记）。
                 if draftFingerprint != initialFingerprint {

@@ -184,4 +184,39 @@ final class TanjiNativeUITests: XCTestCase {
         sleep(1)
         XCTAssertFalse(entry.exists, "没有未指定订单后入口应消失")
     }
+
+    /// 表单填了内容后，关闭要先确认，不能一点就丢；没填内容时直接关。
+    func testOrderFormAsksBeforeDiscardingChanges() {
+        XCTAssertTrue(app.staticTexts["今日安排"].waitForExistence(timeout: 8))
+        let close = app.buttons["关闭"].firstMatch
+
+        // 什么都没填：直接关闭，不弹确认。
+        app.buttons["新建预约"].firstMatch.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 6))
+        close.tap()
+        XCTAssertTrue(app.staticTexts["今日安排"].waitForExistence(timeout: 6), "没填内容时应直接关闭")
+        XCTAssertFalse(app.buttons["放弃修改"].exists)
+
+        // 填了内容：先确认。
+        app.buttons["新建预约"].firstMatch.tap()
+        let store = app.textFields["order.field.store"]
+        XCTAssertTrue(store.waitForExistence(timeout: 6), "新建表单应有「品名 / 商家」输入框")
+        store.tap()
+        store.typeText("测试商家")
+        close.tap()
+        // 系统弹窗里的按钮在这个 Xcode 下不一定暴露成 Button，按任意类型 + 文案找。
+        let discard = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "放弃修改")).firstMatch
+        let keepEditing = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "继续编辑")).firstMatch
+        XCTAssertTrue(discard.waitForExistence(timeout: 4), "有未保存的修改时应先确认")
+        XCTAssertTrue(keepEditing.waitForExistence(timeout: 4), "弹窗应有「继续编辑」")
+        keepEditing.tap()
+        XCTAssertTrue(store.waitForExistence(timeout: 4), "选「继续编辑」应留在表单")
+        XCTAssertEqual(store.value as? String, "测试商家", "选「继续编辑」后已填内容要还在")
+        close.tap()
+        XCTAssertTrue(discard.waitForExistence(timeout: 4))
+        discard.tap()
+        XCTAssertTrue(app.staticTexts["今日安排"].waitForExistence(timeout: 6), "放弃后应回到首页")
+    }
 }
