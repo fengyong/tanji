@@ -55,6 +55,8 @@ struct SettingsView: View {
             }
             // 提示条宿主挂在导航栈内容里：它落在导航栏下方而不是压住导航栏。
             .toastHost()
+            // 存储异常横幅挂在导航栏下方、所有设置项上方。
+            .storageAlertBar()
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

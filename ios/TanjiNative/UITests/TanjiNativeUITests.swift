@@ -144,6 +144,8 @@ final class TanjiNativeUITests: XCTestCase {
 
     /// 账号归属是逐单勾选的多选：能看到是哪些单、能全不选、按钮写明改挂几笔。
     func testAssignAccountListsOrdersWithCheckboxes() {
+        // 冷启动时标签栏要晚一点才出现：先等，再点。
+        XCTAssertTrue(tabBarButton("统计").waitForExistence(timeout: 12), "应出现底部标签栏")
         tabBarButton("统计").tap()
         let gear = app.buttons["打开设置"].firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 6))

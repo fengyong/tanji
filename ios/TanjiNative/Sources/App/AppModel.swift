@@ -37,6 +37,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var writeProtected = false
     /// 存储状态横幅文案（为空表示一切正常）
     @Published var status: String?
+
+    /// 需要一直挂在界面上的存储异常提示（见 `StorageAlertBanner`）。
+    /// `status` 里的「正在保存…」是一闪而过的过程态，不挂横幅。
+    var storageAlert: String? {
+        guard let status, status != "正在保存…" else { return nil }
+        return status
+    }
     /// 顶部轻提示
     @Published var toastMessage: String?
 

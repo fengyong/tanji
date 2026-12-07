@@ -262,6 +262,42 @@ struct PrivacyToggleButton: View {
     }
 }
 
+/// 存储异常横幅：读不出来、写不进去、替换失败时一直挂在页面顶部。
+///
+/// 之前 `model.status` 只写不读：落盘失败后界面照常提示「已保存」，改动其实只在内存里。
+struct StorageAlertBanner: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        if let alert = model.storageAlert {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(Theme.body(13, weight: .bold))
+                    .padding(.top, 1)
+                Text(alert)
+                    .font(Theme.body(11, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.red)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("storage.alert")
+        }
+    }
+}
+
+extension View {
+    /// 顶部挂存储异常横幅：没异常时不占位，不影响布局。
+    func storageAlertBar() -> some View {
+        safeAreaInset(edge: .top, spacing: 0) {
+            StorageAlertBanner()
+        }
+    }
+}
+
 /// 次按钮：系统 bordered 样式。
 struct GhostButton: View {
     let title: String

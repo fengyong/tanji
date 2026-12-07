@@ -27,6 +27,8 @@ struct OrderDetailView: View {
     private enum DetailAlert {
         case deleteOrder
         case clearMilestone(MilestoneClear)
+        /// 撤销收款会删掉该类全部流水、无法恢复，先确认。参数是「定金」/「尾款」。
+        case undoReceipt(String)
     }
 
     private var alertBinding: Binding<Bool> {
@@ -37,6 +39,7 @@ struct OrderDetailView: View {
         switch alertState {
         case .deleteOrder: return "删除订单"
         case .clearMilestone(let target): return "清除「\(target.label)」？"
+        case .undoReceipt(let kind): return "撤销\(kind)记录？"
         case nil: return ""
         }
     }
@@ -46,9 +49,16 @@ struct OrderDetailView: View {
         case .deleteOrder:
             return "删除「\(current.store)」？该单的收款流水会一起删除，操作不可撤销。"
         case .clearMilestone(let target):
-            return target.downstreamLabels.isEmpty
+            var message = target.downstreamLabels.isEmpty
                 ? "清除「\(target.label)」记录？"
-                : "其后的「\(target.downstreamLabels.joined(separator: "」「"))」也将一并清除。"
+                : "其后的「\(target.downstreamLabels.joined(separator: "」「"))」」也将一并清除。"
+            // 清「拍摄」会连带删掉随手拍（见 clearMilestone），文案得说清楚。
+            if target.key == "shotAt", !(current.photoThumb ?? "").isEmpty {
+                message += "随手拍的照片也会一起删除。"
+            }
+            return message
+        case .undoReceipt(let kind):
+            return "会删除「\(current.store)」的全部\(kind)收款流水，这笔钱回到「待收」，无法恢复。记错金额的话，撤销后重新收款。"
         case nil:
             return ""
         }
@@ -108,9 +118,11 @@ struct OrderDetailView: View {
             }
         }
         // 详情页自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住。
+        .storageAlertBar()
         .toastHost()
         .alert(alertTitle, isPresented: alertBinding) {
-            if case .deleteOrder = alertState {
+            switch alertState {
+            case .deleteOrder:
                 Button("取消", role: .cancel) {}
                 Button("删除", role: .destructive) {
                     Task {
@@ -119,7 +131,12 @@ struct OrderDetailView: View {
                         dismiss()
                     }
                 }
-            } else {
+            case .undoReceipt(let kind):
+                Button("取消", role: .cancel) {}
+                Button("撤销", role: .destructive) {
+                    undoReceipt(kind)
+                }
+            default:
                 Button("取消", role: .cancel) {}
                 Button("清除", role: .destructive) {
                     if let target = pendingClear {
@@ -561,7 +578,10 @@ struct OrderDetailView: View {
         let finalDue = Logic.unFin(current, payments: model.payments)
         if (depositReceived || depositDue > 0) || (finalReceived || finalDue > 0) {
             HStack(spacing: 9) {
-                receiptToggle(kind: "定金", received: depositReceived)
+                // 没约定定金的单没有「补记 / 撤销定金」可言：点了只会提示成功、数据没变化。
+                if current.deposit > 0 || depositReceived {
+                    receiptToggle(kind: "定金", received: depositReceived)
+                }
                 receiptToggle(kind: "尾款", received: finalReceived)
             }
             Text("撤销仅用于纠正错误收款，会同时移除对应流水。")
@@ -573,10 +593,15 @@ struct OrderDetailView: View {
 
     private func receiptToggle(kind: String, received: Bool) -> some View {
         Button {
-            Task {
-                await model.toggleReceipt(orderId: current.id, kind: kind)
-                model.showToast(received ? "已撤销\(kind)记录" : "已补记\(kind)")
-                changed()
+            if received {
+                // 撤销会删流水、无法恢复：先确认。补记是补一笔，直接执行。
+                alertState = .undoReceipt(kind)
+            } else {
+                Task {
+                    await model.toggleReceipt(orderId: current.id, kind: kind)
+                    model.showToast("已补记\(kind)")
+                    changed()
+                }
             }
         } label: {
             Text(received ? "撤销\(kind)记录" : "补记\(kind)已收")
@@ -589,6 +614,14 @@ struct OrderDetailView: View {
         }
         .frame(minHeight: 44)
         .buttonStyle(.plain)
+    }
+
+    private func undoReceipt(_ kind: String) {
+        Task {
+            await model.toggleReceipt(orderId: current.id, kind: kind)
+            model.showToast("已撤销\(kind)记录")
+            changed()
+        }
     }
 
     // MARK: - 催收跟进
@@ -950,10 +983,18 @@ private struct OrderAccountPickerSheet: View {
             ScreenBackground()
             PageScroll {
                 VStack(alignment: .leading, spacing: 9) {
-                    Text("改挂账号")
-                        .font(Theme.display(20))
-                        .foregroundStyle(Theme.ink)
-                        .padding(.top, 18)
+                    HStack(alignment: .center, spacing: 10) {
+                        Text("改挂账号")
+                            .font(Theme.display(20))
+                            .foregroundStyle(Theme.ink)
+                        Spacer(minLength: 0)
+                        // 弹层默认可以下滑关闭，但给一个明确的关闭按钮才不靠猜。
+                        IconButton(systemName: "xmark", accessibility: "关闭") {
+                            dismiss()
+                        }
+                    }
+                    .padding(.top, 18)
+                    .padding(.bottom, 4)
                     Button {
                         onPick(nil)
                         dismiss()

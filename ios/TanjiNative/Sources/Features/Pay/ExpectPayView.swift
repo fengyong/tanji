@@ -87,6 +87,7 @@ struct ExpectPayView: View {
             }
         }
         // 弹层自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住。
+        .storageAlertBar()
         .toastHost()
     }
 

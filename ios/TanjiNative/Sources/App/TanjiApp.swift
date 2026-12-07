@@ -107,5 +107,7 @@ struct RootView: View {
         // 标签行也改成了可折行布局，溢出根因已解；AX5 的横向越界情况
         // 由 `UITests/TanjiAXOverflowProbe.swift` 逐页量过。
         .dynamicTypeSize(.large ... .accessibility5)
+        // 存储异常（读不出来 / 写不进去）要一直露在所有标签页上方。
+        .storageAlertBar()
     }
 }
