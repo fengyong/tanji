@@ -61,6 +61,9 @@ enum ImageTools {
     ///
     /// 几何关系必须和裁剪页一致：图片先按「铺满 viewport 的基准尺寸」居中摆好，
     /// 再缩放 zoom、再平移 offset；取景框里露出来的那一块正方形就是要存的内容。
+    ///
+    /// 注意单位：center / side 是「图片缩到基准尺寸之后」的点，不是原图的点。
+    /// 原图可能有几千点宽，要乘 `原图宽 / 基准宽` 才是原图上的位置。
     /// 返回 128pt 的正方形（像素数随屏幕倍率）。
     static func croppedSquare(_ image: UIImage, zoom: CGFloat, offset: CGSize, viewport: CGFloat) -> UIImage {
         let w = image.size.width, h = image.size.height
@@ -68,17 +71,40 @@ enum ImageTools {
         let base = w >= h
             ? CGSize(width: viewport * w / h, height: viewport)
             : CGSize(width: viewport, height: viewport * h / w)
-        // 取景框中心落在图片的哪个点、盖住多宽（单位都是图片的点）。
+        // 取景框中心落在图片的哪个点、盖住多宽（单位：基准尺寸下的点）。
         let center = CGPoint(x: base.width / 2 - offset.width / zoom,
                              y: base.height / 2 - offset.height / zoom)
-        let sideInImage = viewport / zoom
-        let origin = CGPoint(x: center.x - sideInImage / 2, y: center.y - sideInImage / 2)
+        let side = viewport / zoom
+        let origin = CGPoint(x: center.x - side / 2, y: center.y - side / 2)
+
+        // 取景块在图上的占比（宽高同比缩放，对宽算就够了）。
+        let sideRatio = side / base.width
+        // 真机照片动辄几千点：一步缩到 128 会发虚，先对半缩几步，
+        // 缩到取景块不到 768 像素（约是输出的两倍）为止。
+        var working = image
+        while working.size.width * working.scale * sideRatio > 768,
+              working.size.width >= 2, working.size.height >= 2 {
+            working = halved(working)
+        }
+        // 基准尺寸下的点 → 缩小后的图上的点。
+        let unit = working.size.width / base.width
         let output: CGFloat = 128
-        let ratio = output / sideInImage
+        let ratio = output / (side * unit)
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: output, height: output))
         return renderer.image { _ in
-            image.draw(in: CGRect(x: -origin.x * ratio, y: -origin.y * ratio,
-                                  width: w * ratio, height: h * ratio))
+            working.draw(in: CGRect(x: -origin.x * unit * ratio, y: -origin.y * unit * ratio,
+                                    width: base.width * unit * ratio, height: base.height * unit * ratio))
+        }
+    }
+
+    /// 长宽各缩一半，倍率不变（每次不超过 1/2，比一步缩到位清楚）。
+    private static func halved(_ image: UIImage) -> UIImage {
+        let target = CGSize(width: (image.size.width / 2).rounded(),
+                            height: (image.size.height / 2).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
         }
     }
 
