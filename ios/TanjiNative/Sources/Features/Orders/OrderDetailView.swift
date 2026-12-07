@@ -220,6 +220,7 @@ struct OrderDetailView: View {
                      : "预计 \(Format.fmtD(expect)) 到账",
                      ink: expectLate > 0 ? Theme.red : Theme.blue,
                      background: expectLate > 0 ? Theme.redSoft : Theme.blueSoft)
+                    .accessibilityIdentifier("order.expected-payment-status")
             }
             if Logic.snoozed(current) {
                 Chip(text: "已设提醒")
@@ -1075,16 +1076,17 @@ private struct OrderAccountPickerSheet: View {
 }
 
 /// 流式布局：标签按顺序换行排列（对应 Web 版 .chiprow）。
-private struct OrderFlowLayout: Layout {
+struct OrderFlowLayout: Layout {
     var spacing: CGFloat = 6
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
         let maxWidth = proposal.width ?? .infinity
+        let childProposal = ProposedViewSize(width: maxWidth.isFinite ? maxWidth : nil, height: nil)
         var x: CGFloat = 0
         var y: CGFloat = 0
         var rowHeight: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = subview.sizeThatFits(childProposal)
             if x > 0 && x + size.width > maxWidth {
                 x = 0
                 y += rowHeight + spacing
@@ -1097,17 +1099,18 @@ private struct OrderFlowLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        let childProposal = ProposedViewSize(width: bounds.width, height: nil)
         var x = bounds.minX
         var y = bounds.minY
         var rowHeight: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = subview.sizeThatFits(childProposal)
             if x > bounds.minX && x + size.width > bounds.maxX {
                 x = bounds.minX
                 y += rowHeight + spacing
                 rowHeight = 0
             }
-            subview.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
+            subview.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: childProposal)
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
         }

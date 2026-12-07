@@ -115,6 +115,82 @@ final class ThemeTests: XCTestCase {
         XCTAssertGreaterThan(body, 13 * 2.0, "正文不受展示字上限约束")
     }
 
+    @MainActor
+    func testLongChipWrapsWithinDetailWidthAtAccessibilityFive() throws {
+        let previous = ThemeScale.shared.sizeCategory
+        ThemeScale.shared.sizeCategory = .accessibilityExtraExtraExtraLarge
+        defer { ThemeScale.shared.sizeCategory = previous }
+
+        let chip = Chip(text: "预计 12-05 到账 · 超期 2 天")
+            .environment(\.dynamicTypeSize, .accessibility5)
+        let singleLine = try renderedSize(chip)
+        let wrapped = try renderedSize(chip, width: 353)
+
+        XCTAssertGreaterThan(singleLine.width, 353)
+        XCTAssertLessThanOrEqual(wrapped.width, 353)
+        XCTAssertGreaterThan(wrapped.height, singleLine.height * 1.5)
+    }
+
+    @MainActor
+    func testDefaultChipKeepsItsCompactIntrinsicSize() throws {
+        let previous = ThemeScale.shared.sizeCategory
+        ThemeScale.shared.sizeCategory = .large
+        defer { ThemeScale.shared.sizeCategory = previous }
+
+        let chip = Chip(text: "已交付")
+        let intrinsic = try renderedSize(chip)
+        let bounded = try renderedSize(chip, width: 353)
+
+        XCTAssertEqual(bounded.width, intrinsic.width, accuracy: 0.5)
+        XCTAssertEqual(bounded.height, intrinsic.height, accuracy: 0.5)
+        XCTAssertLessThan(bounded.height, 30)
+    }
+
+    @MainActor
+    func testOrderAndPayFlowsMeasureWrappedChipHeight() throws {
+        let previous = ThemeScale.shared.sizeCategory
+        ThemeScale.shared.sizeCategory = .accessibilityExtraExtraExtraLarge
+        defer { ThemeScale.shared.sizeCategory = previous }
+
+        let text = "预计 12-05 到账 · 超期 2 天"
+        let shortHeight = try renderedSize(Chip(text: "已交付"), width: 353).height
+        let wrappedHeight = try renderedSize(Chip(text: text), width: 353).height
+        var placements: [(CGRect, ProposedViewSize)] = []
+        let measuredChip = LayoutPlacementProbe(onPlace: { bounds, proposal in
+            placements.append((bounds, proposal))
+        }) {
+            Chip(text: text)
+        }
+        let orderFlow = OrderFlowLayout(spacing: 6) {
+            Chip(text: "已交付")
+            measuredChip
+            Chip(text: "已交付")
+        }
+        let payFlow = PayFlowLayout(spacing: 6) {
+            Chip(text: "已交付")
+            measuredChip
+            Chip(text: "已交付")
+        }
+
+        for flow in [AnyView(orderFlow), AnyView(payFlow)] {
+            placements.removeAll()
+            let size = try renderedSize(flow, width: 353)
+            XCTAssertEqual(size.width, 353, accuracy: 0.5)
+            XCTAssertEqual(size.height, shortHeight * 2 + wrappedHeight + 12, accuracy: 1)
+            let (bounds, proposal) = try XCTUnwrap(placements.last)
+            XCTAssertEqual(proposal.width, 353)
+            XCTAssertLessThanOrEqual(bounds.width, 353)
+            XCTAssertEqual(bounds.height, wrappedHeight, accuracy: 1)
+        }
+    }
+
+    @MainActor
+    private func renderedSize<V: View>(_ view: V, width: CGFloat? = nil) throws -> CGSize {
+        let renderer = ImageRenderer(content: view)
+        renderer.proposedSize = ProposedViewSize(width: width, height: nil)
+        return try XCTUnwrap(renderer.uiImage).size
+    }
+
     /// 品牌深色卡面在两种外观下都必须是深墨绿，
     /// 且上面的近白文字要过 4.5:1（否则深色模式下一片死白字）。
     func testHeroSurfaceStaysDarkInBothAppearances() {
@@ -128,6 +204,19 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(heroLight, heroDark, "品牌深色卡面不随外观翻转")
         XCTAssertGreaterThan(onHero.contrastRatio(with: heroLight), 4.5,
                              "卡面文字对比度必须过 4.5:1")
+    }
+}
+
+private struct LayoutPlacementProbe: Layout {
+    let onPlace: (CGRect, ProposedViewSize) -> Void
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        subviews[0].sizeThatFits(proposal)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        onPlace(bounds, proposal)
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
     }
 }
 
