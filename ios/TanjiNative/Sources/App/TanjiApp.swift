@@ -22,6 +22,8 @@ struct TanjiApp: App {
                         _ = try? BackupService.exportCSV(model.data)
                         _ = try? BackupService.exportSQLite()
                     }
+                    // 两个参数同时给时以「隐藏」为准：先设可见，再设隐藏。
+                    if DebugSelfCheck.forceAmountVisible { AmountPrivacy.setHidden(false) }
                     if DebugSelfCheck.forceAmountHidden { AmountPrivacy.setHidden(true) }
                     // `-tanji-toast-clear` 也要弹提示条，只是渲染成不着色的玻璃对照样式。
                     if DebugSelfCheck.showToastOnLaunch || DebugSelfCheck.showPlainGlassToast {

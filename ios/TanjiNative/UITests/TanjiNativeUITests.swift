@@ -125,6 +125,43 @@ final class TanjiNativeUITests: XCTestCase {
         XCTAssertTrue(masked.waitForExistence(timeout: 6), "统计图及摘要金额必须打码")
     }
 
+    /// 金额隐藏时收款弹层不是死路：有说明、有「验证」入口；金额可见时没有这块说明。
+    func testPaymentFormExplainsWhenAmountsAreHidden() {
+        // 隐藏状态跨启动保留：上一轮的隐私用例会留下「已隐藏」。先明确设成可见。
+        app.terminate()
+        app.launchArguments = ["-tanji-reset", "-tanji-privacy-visible"]
+        app.launch()
+        // 金额可见：直接能收。
+        XCTAssertTrue(app.tabBars.buttons["收款"].waitForExistence(timeout: 12))
+        tabBarButton("收款").tap()
+        let collect = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "pay.collect.")
+        ).firstMatch
+        XCTAssertTrue(collect.waitForExistence(timeout: 8), "演示数据应有待收款订单")
+        collect.tap()
+        XCTAssertTrue(app.textFields["payment.amount"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.otherElements["payment.privacyNotice"].firstMatch.exists,
+                       "金额可见时不应出现隐私说明")
+        XCTAssertTrue(button(containing: "确认收款").isEnabled, "金额可见时确认收款应可点")
+        app.buttons["关闭"].firstMatch.tap()
+
+        // 金额隐藏：讲清原因，并给出验证入口。
+        app.terminate()
+        app.launchArguments = ["-tanji-reset", "-tanji-privacy-hidden"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["收款"].waitForExistence(timeout: 12))
+        tabBarButton("收款").tap()
+        XCTAssertTrue(collect.waitForExistence(timeout: 8))
+        collect.tap()
+        XCTAssertTrue(app.textFields["payment.amount"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["验证并显示金额"].waitForExistence(timeout: 4),
+                      "金额隐藏时应有「验证并显示金额」")
+        XCTAssertTrue(app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "金额已隐藏")).firstMatch.exists,
+            "应说明为什么不能收款")
+        XCTAssertFalse(button(containing: "确认收款").isEnabled, "隐藏时确认收款仍应置灰")
+    }
+
     func testSettingsExportsBackup() {
         tabBarButton("统计").tap()
         let gear = app.buttons["打开设置"].firstMatch

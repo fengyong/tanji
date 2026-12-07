@@ -116,6 +116,10 @@ struct PaymentFormView: View {
                             .padding(.top, 9)
                     }
 
+                    if model.privacyHidden {
+                        privacyNotice
+                    }
+
                     PrimaryButton(title: "确认收款 \(Format.fmtMoney(displayAmount, masked: model.privacyHidden))",
                                  tint: Theme.green) {
                         save()
@@ -215,6 +219,49 @@ struct PaymentFormView: View {
     private var displayAmount: Double {
         guard let cents = PaymentFormView.parseAmount(amountText), cents > 0 else { return dueAmount }
         return Double(cents) / 100
+    }
+
+    // MARK: - 隐私模式
+
+    /// 金额隐藏时金额框和确认键都是灰的。原来没有任何说明，用户只看到一片点不动的
+    /// 控件。这里讲清原因并给出路：验证后金额自动填回，可以接着收，不用关掉重来。
+    private var privacyNotice: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "faceid")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.brandInk)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("金额已隐藏，暂时不能收款")
+                    .font(Theme.body(12.5, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                Text("验证后恢复显示金额，待收金额会自动填回，就能接着收款。")
+                    .font(Theme.body(11))
+                    .foregroundStyle(Theme.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Button {
+                Task { await model.toggleAmountPrivacy() }
+            } label: {
+                Text("验证")
+                    .font(Theme.body(12.5, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 36)
+                    .background(Theme.brandAction, in: Capsule())
+            }
+            .frame(minHeight: 44)
+            .buttonStyle(.plain)
+            .accessibilityLabel("验证并显示金额")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Theme.brandSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 20)
+        .padding(.top, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("payment.privacyNotice")
     }
 
     // MARK: - 保存

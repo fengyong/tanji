@@ -7,6 +7,8 @@ import Foundation
 ///   -tanji-export     启动后把三种导出各写一份到「探记」文件夹
 ///   -tanji-reset      启动后把当前数据空间重置成 Demo 种子（UI 测试用，保证每次跑的状态一样）
 ///   -tanji-privacy-hidden 启动后强制金额隐私（仅 UI 测试）
+///   -tanji-privacy-visible 启动后强制金额可见（仅 UI 测试）。隐藏状态是跨启动保留的，
+///                       上一轮用例留下的隐藏状态会影响下一轮；要「金额可见」开头的用例带上它。
 ///   -tanji-toast      启动后立刻弹一条提示条（截图自测玻璃浮层用）
 ///   -tanji-form       启动后直接弹出「新建预约」表单（截图自测深色下的输入控件用）
 enum DebugSelfCheck {
@@ -25,6 +27,8 @@ enum DebugSelfCheck {
     static var resetOnLaunch: Bool { arguments.contains("-tanji-reset") }
 
     static var forceAmountHidden: Bool { arguments.contains("-tanji-privacy-hidden") }
+
+    static var forceAmountVisible: Bool { arguments.contains("-tanji-privacy-visible") }
 
     /// 启动后立刻弹一条提示条：截图自测玻璃浮层用。
     static var showToastOnLaunch: Bool { arguments.contains("-tanji-toast") }
