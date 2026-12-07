@@ -32,6 +32,8 @@ struct AccountFormView: View {
     /// 选完图先弹裁剪页，确认后才写进 `avatar`。
     @State private var cropCandidate: CropCandidate?
     @State private var saving = false
+    /// 手机号输入框是否正在编辑：电话键盘没有回车键，靠键盘上方的「完成」浮钮收起。
+    @FocusState private var phoneFocused: Bool
 
     private var isEditing: Bool { account != nil }
 
@@ -66,6 +68,7 @@ struct AccountFormView: View {
                                 .keyboardType(.phonePad)
                                 .multilineTextAlignment(.trailing)
                                 .accessibilityIdentifier("account.field.phone")
+                                .focused($phoneFocused)
                         }
                         AccountFormRow(label: "抖音账号") {
                             TextField("抖音号或主页链接", text: $douyin)
@@ -107,6 +110,7 @@ struct AccountFormView: View {
                     .padding(.bottom, 34)
                 }
             }
+            .keyboardDoneOverlay(focused: phoneFocused)
         }
         // 弹层自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住。
         .storageAlertBar()

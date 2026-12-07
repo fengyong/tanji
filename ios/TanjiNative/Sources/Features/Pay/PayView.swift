@@ -152,10 +152,17 @@ struct PayView: View {
 
     // MARK: - 分桶
 
-    /// 逾期分桶分段器（全部 / ≤7 天 / 8–30 天 / 30 天+）。
+    /// 逾期分桶分段器（全部 / ≤7 天 / 8–30 天 / 30 天+）+ 一行口径说明。
     private var bucketSegment: some View {
-        SegmentedTabs(items: Self.bucketItems, selection: $model.payBucket)
-            .padding(.bottom, 12)
+        VStack(alignment: .leading, spacing: 7) {
+            SegmentedTabs(items: Self.bucketItems, selection: $model.payBucket)
+            // 「≤ 7 天」说的是逾期天数，不点明容易被理解成预约后几天。
+            Text("逾期天数从拍摄日起算；未拍摄、平台结算的单记 0 天。")
+                .font(Theme.body(10.5))
+                .foregroundStyle(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.bottom, 12)
     }
 
     private static let bucketItems: [(String, String)] = [

@@ -9,6 +9,8 @@ struct OrderDetailView: View {
     var onChanged: (() -> Void)?
 
     @EnvironmentObject private var model: AppModel
+    /// 辅助功能字号下轨道各格改回均分宽度（见 `milestoneCell`）。
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
 
     @State private var showPayment: OrderPaymentTarget?
@@ -163,7 +165,7 @@ struct OrderDetailView: View {
                     .font(Theme.display(26))
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text([current.cat, current.contact].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text(heroSubtitle)
                     .font(Theme.body(11))
                     .foregroundStyle(Theme.sub)
             }
@@ -181,6 +183,16 @@ struct OrderDetailView: View {
         .padding(.bottom, 12)
         // 抬头高度上报给提示条：提示条落在商家名下方。
         .toastTopAnchor()
+    }
+
+    /// 抬头副标题「类型 · 联系方式」：联系方式里的电话可以点一下拨号（系统会先确认再拨）。
+    private var heroSubtitle: AttributedString {
+        var text = AttributedString([current.cat, current.contact].filter { !$0.isEmpty }.joined(separator: " · "))
+        for number in Format.phoneNumbers(in: current.contact) {
+            guard let url = Format.dialURL(for: number), let range = text.range(of: number) else { continue }
+            text[range].link = url
+        }
+        return text
     }
 
     // MARK: - 状态标签
@@ -332,7 +344,7 @@ struct OrderDetailView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Text(done ? Format.fmtDT(step.time) : (isNext ? "点击标记" : ""))
-                    .font(Theme.body(8.5))
+                    .font(Theme.body(9.5))
                     .foregroundStyle(Theme.sub)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -341,6 +353,15 @@ struct OrderDetailView: View {
         }
         .frame(minHeight: 44)
         .buttonStyle(.plain)
+        // 常规字号下各格先占足自己文字的宽度，连线分剩下的。
+        // 不然格子和连线 9 等分，每格只有三十几点，时间会被截成「12-07 1…」。
+        // 辅助功能字号下文字本身比卡片还宽，保持均分、在格内缩放。
+        .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
+        // 读屏要听得出这一格的状态：已完成的时间 / 下一步 / 还没轮到。
+        .accessibilityLabel(step.title)
+        .accessibilityValue(done ? "\(Format.fmtDT(step.time))，已完成"
+                                   : (isNext ? "下一步，点两下标记" : "未标记"))
+        .accessibilityHint(done ? "清除这个标记" : "")
         .opacity(isNext || done ? 1 : 0.5)
     }
 
@@ -863,7 +884,7 @@ struct OrderDetailView: View {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.0)
-                        .font(Theme.body(9.5))
+                        .font(Theme.body(10.5))
                         .foregroundStyle(Theme.sub)
                     switch item.1 {
                     case .text(let value):

@@ -27,6 +27,8 @@ struct PaymentFormView: View {
     /// 正在落盘：提交按钮点了之后到弹层关掉之前，不再接受第二次点击。
     /// 金额是在点击时算好的，连点两下会把同一笔钱记两遍。
     @State private var saving = false
+    /// 金额输入框是否正在编辑：数字键盘没有回车键，靠键盘上方的「完成」浮钮收起。
+    @FocusState private var amountFocused: Bool
 
     init(order: Order, kind: String, onSaved: (() -> Void)? = nil) {
         self.order = order
@@ -75,6 +77,7 @@ struct PaymentFormView: View {
                                 .foregroundStyle(Theme.ink)
                                 .disabled(model.privacyHidden)
                                 .accessibilityIdentifier("payment.amount")
+                                .focused($amountFocused)
                         }
                         PayFormRow(label: "到账时间") {
                             HStack(spacing: 10) {
@@ -132,6 +135,7 @@ struct PaymentFormView: View {
                     .padding(.bottom, 30)
                 }
             }
+            .keyboardDoneOverlay(focused: amountFocused)
         }
         // 弹层自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住。
         .storageAlertBar()

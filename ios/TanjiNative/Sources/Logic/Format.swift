@@ -191,4 +191,29 @@ enum Format {
     static func round2(_ value: Double) -> Double {
         (value * 100).rounded() / 100
     }
+
+    // MARK: - 联系方式
+
+    /// 电话片段：可选的 `+` 开头，中间允许空格和连字符；前后不能紧挨别的数字、字母或 `*`。
+    private static let phonePattern = #"(?<![0-9A-Za-z*])\+?[0-9][0-9 -]{3,}[0-9](?![0-9A-Za-z*])"#
+
+    /// 从联系方式里找出看起来是电话号码的片段（手机号、座机；允许用空格 / 连字符分段）。
+    ///
+    /// 联系方式是自由填写的（「店长 / 电话」），这里只认 5–20 位数字的串，更短的当成普通文字；
+    /// 紧挨字母的（订单编号之类）和带 `*` 的打码号码（演示数据里的 `138****2043`）都不算。
+    static func phoneNumbers(in text: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: phonePattern) else { return [] }
+        let source = text as NSString
+        return regex.matches(in: text, range: NSRange(location: 0, length: source.length)).compactMap { match in
+            let found = source.substring(with: match.range)
+            let digits = found.filter { $0.isASCII && $0.isNumber }.count
+            return (5...20).contains(digits) ? found : nil
+        }
+    }
+
+    /// 拨号链接：去掉分段用的空格和连字符。
+    static func dialURL(for number: String) -> URL? {
+        let digits = number.filter { $0 == "+" || ($0.isASCII && $0.isNumber) }
+        return URL(string: "tel:\(digits)")
+    }
 }

@@ -572,3 +572,66 @@ struct CompactOrderRow: View {
         .buttonStyle(.plain)
     }
 }
+
+// MARK: - 键盘
+
+extension View {
+    /// 数字 / 金额键盘没有回车键，填完收不起来，会挡住下面的按钮。
+    /// 数字输入框聚焦时，在键盘正上方浮一个「完成」，点一下收起键盘。挂在页面的滚动区上。
+    func keyboardDoneOverlay(focused: Bool) -> some View {
+        overlay(alignment: .bottom) {
+            if focused {
+                KeyboardDoneButton()
+                    .padding(.bottom, KeyboardDoneButton.bottomPadding)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // 浮钮占的那一条不给内容用：否则正在填的输入框可能正好被它盖住。
+            if focused { Color.clear.frame(height: KeyboardDoneButton.reservedHeight) }
+        }
+        .animation(.easeInOut(duration: 0.2), value: focused)
+    }
+}
+
+/// 键盘上方的「完成」浮钮。
+///
+/// 没用系统的键盘工具条（`ToolbarItem(placement: .keyboard)`）：iOS 27 上它只在
+/// `NavigationStack` 里的输入框上渲染，而表单弹层没有导航栈——实测把弹层包进去
+/// 会让弹层撑成全屏高度。输入框底层也不是 `UITextField`（iOS 27 实测），挂不了附件栏。
+struct KeyboardDoneButton: View {
+    /// 浮钮底部离键盘的距离。
+    static let bottomPadding: CGFloat = 10
+
+    /// 浮钮本身 + 上下留白：滚动区要给它让出的高度。
+    static let reservedHeight: CGFloat = 64
+
+    var body: some View {
+        Button {
+            // 不逐个字段管焦点：让当前第一响应者直接放弃。
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                            to: nil, from: nil, for: nil)
+        } label: {
+            Text("完成")
+                .font(Theme.body(14, weight: .semibold))
+                .foregroundStyle(Theme.brand)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 11)
+                .keyboardDoneSurface()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("keyboard.done")
+    }
+}
+
+private extension View {
+    /// iOS 26+ 用 Liquid Glass；iOS 17–25 回退到系统材质胶囊。
+    @ViewBuilder
+    func keyboardDoneSurface() -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular, in: .capsule)
+        } else {
+            background(.regularMaterial, in: Capsule())
+        }
+    }
+}

@@ -38,10 +38,17 @@ struct OrderFormView: View {
     @State private var formAlert: FormAlert?
     /// 正在落盘：提交按钮点了之后到弹层关掉之前，不再接受第二次点击。
     @State private var saving = false
+    /// 正在编辑的金额输入框：数字键盘没有回车键，靠键盘上方的「完成」浮钮收起。
+    @FocusState private var moneyField: MoneyField?
 
     private enum FormAlert {
         case revokeReceipt(id: Int, kind: String)
         case discardChanges
+    }
+
+    /// 两个金额输入框（焦点用）。
+    private enum MoneyField {
+        case price, deposit
     }
     /// 打开表单时的内容指纹（用于判断「有未保存的修改」）。
     @State private var initialFingerprint = ""
@@ -141,12 +148,14 @@ struct OrderFormView: View {
                                 .multilineTextAlignment(.trailing)
                                 .disabled(moneyLocked)
                                 .accessibilityIdentifier("order.field.price")
+                                .focused($moneyField, equals: .price)
                         }
                         OrderFormRow(label: "定金（¥）") {
                             TextField(model.privacyHidden ? "¥✱✱✱" : "0 表示未约定定金", text: depositBinding)
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
                                 .disabled(moneyLocked)
+                                .focused($moneyField, equals: .deposit)
                         }
                         moneyHelp
 
@@ -207,6 +216,7 @@ struct OrderFormView: View {
                     .padding(.bottom, 30)
                 }
             }
+            .keyboardDoneOverlay(focused: moneyField != nil)
         }
         // 弹层自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住。
         .storageAlertBar()

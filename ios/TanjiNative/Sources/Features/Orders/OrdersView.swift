@@ -309,7 +309,7 @@ private struct OrderCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             if let step = OrderStep.next(for: order) {
-                OrderStepButton(title: step.title) { onAdvance(step) }
+                OrderStepButton(title: step.title, store: order.store) { onAdvance(step) }
             }
         }
     }
@@ -349,6 +349,8 @@ private enum OrderStep {
 /// 行内推进按钮（对应 Web 版 .mini-btn）。
 private struct OrderStepButton: View {
     let title: String
+    /// 读屏标签带上商家名：列表里每张卡都有一个「提审」，光念「提审」分不清是哪家。
+    let store: String
     let action: () -> Void
 
     var body: some View {
@@ -362,5 +364,6 @@ private struct OrderStepButton: View {
         }
         .frame(minHeight: 44)
         .buttonStyle(.plain)
+        .accessibilityLabel("标记\(title)：\(store)")
     }
 }

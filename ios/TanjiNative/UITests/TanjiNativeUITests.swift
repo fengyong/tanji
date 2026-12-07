@@ -323,4 +323,103 @@ final class TanjiNativeUITests: XCTestCase {
         XCTAssertTrue(appeared, "订单页应出现刚建的单")
         XCTAssertEqual(rows.count, 1, "连点两下保存只能建一张单")
     }
+
+    /// 金额键盘没有回车键：键盘上方要有「完成」，点一下收起键盘。
+    func testNumericKeyboardHasDoneButtonThatDismissesIt() {
+        XCTAssertTrue(app.staticTexts["今日安排"].waitForExistence(timeout: 8))
+        app.buttons["新建预约"].firstMatch.tap()
+        let price = app.textFields["order.field.price"]
+        XCTAssertTrue(price.waitForExistence(timeout: 6))
+        price.tap()
+        price.typeText("88")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 4), "点了总价应弹出数字键盘")
+        let done = app.buttons["keyboard.done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 4), "数字键盘上方应有「完成」")
+        done.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4), "点「完成」后键盘应收起")
+        XCTAssertEqual(price.value as? String, "88", "收起键盘不应改动已输入的金额")
+    }
+
+    /// 设置页的门槛输入框也是数字键盘：同样要有「完成」收起键盘。
+    func testSettingsMedalFieldHasDoneButton() {
+        XCTAssertTrue(tabBarButton("统计").waitForExistence(timeout: 12), "应出现底部标签栏")
+        tabBarButton("统计").tap()
+        let gear = app.buttons["打开设置"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 6))
+        gear.tap()
+
+        // 勋章门槛在设置页中段：滚到能点到为止。
+        let field = app.textFields["medal.busyOrders"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8), "设置页应有勋章门槛输入框")
+        var swipes = 0
+        while !field.isHittable && swipes < 8 {
+            app.swipeUp()
+            swipes += 1
+        }
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 4), "点了门槛应弹出数字键盘")
+        let done = app.buttons["keyboard.done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 4), "数字键盘上方应有「完成」")
+        done.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4), "点「完成」后键盘应收起")
+    }
+
+    /// 详情页抬头的联系方式里有电话时，可以点一下拨号。
+    func testOrderDetailPhoneContactIsDialable() {
+        XCTAssertTrue(app.staticTexts["今日安排"].waitForExistence(timeout: 8))
+        app.buttons["新建预约"].firstMatch.tap()
+        let store = app.textFields["order.field.store"]
+        XCTAssertTrue(store.waitForExistence(timeout: 6))
+        store.tap()
+        store.typeText("拨号测试店\n")
+        let price = app.textFields["order.field.price"]
+        XCTAssertTrue(price.waitForExistence(timeout: 4))
+        price.tap()
+        price.typeText("100")
+        // 总价是数字键盘，没有回车：点浮钮收起再去填联系方式。
+        app.buttons["keyboard.done"].firstMatch.tap()
+        let contact = app.textFields["店长 / 电话"]
+        XCTAssertTrue(contact.waitForExistence(timeout: 4))
+        var swipes = 0
+        while !contact.isHittable && swipes < 8 {
+            app.swipeUp()
+            swipes += 1
+        }
+        contact.tap()
+        contact.typeText("张店长 138-0000-6678\n")
+        let save = app.buttons["order.save"].firstMatch
+        swipes = 0
+        while !(save.exists && save.isHittable) && swipes < 8 {
+            app.swipeUp()
+            swipes += 1
+        }
+        save.tap()
+        XCTAssertTrue(app.buttons["关闭"].firstMatch.waitForNonExistence(timeout: 8), "保存后表单应关闭")
+
+        tabBarButton("订单").tap()
+        let row = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "order.row.", "拨号测试店")
+        ).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "订单页应出现刚建的单")
+        row.tap()
+        let link = app.links.matching(NSPredicate(format: "identifier BEGINSWITH %@", "tel:")).firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 6), "详情页抬头的电话应是可以点的拨号链接")
+        XCTAssertEqual(link.identifier, "tel:13800006678", "拨号链接应是去掉分隔符的号码")
+    }
+
+    /// 读屏标签：行内推进按钮要带商家名；里程碑节点要听得出状态。
+    func testAdvanceControlsReadOutContextForVoiceOver() {
+        XCTAssertTrue(tabBarButton("订单").waitForExistence(timeout: 12), "应出现底部标签栏")
+        tabBarButton("订单").tap()
+        let advance = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "标记")).firstMatch
+        XCTAssertTrue(advance.waitForExistence(timeout: 8), "行内推进按钮的读屏标签应以「标记」开头")
+        XCTAssertFalse(advance.label.hasSuffix("："), "读屏标签要带商家名，实际：\(advance.label)")
+
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "order.row.")).firstMatch.tap()
+        let node = app.buttons.matching(NSPredicate(format: "label == %@", "拍摄")).firstMatch
+        XCTAssertTrue(node.waitForExistence(timeout: 6), "里程碑节点应能按名字找到")
+        let value = node.value as? String ?? ""
+        XCTAssertTrue(value == "下一步，点两下标记" || value.hasSuffix("，已完成"),
+                      "里程碑节点要读出状态，实际：\(value)")
+    }
 }

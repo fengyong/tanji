@@ -222,6 +222,20 @@ final class LogicTests: XCTestCase {
         XCTAssertFalse(Logic.validDateTime(nil))
     }
 
+    // MARK: - 联系方式里的电话
+
+    func testPhoneNumbersInContact() {
+        XCTAssertEqual(Format.phoneNumbers(in: "张店长 138-0000-6678"), ["138-0000-6678"])
+        XCTAssertEqual(Format.phoneNumbers(in: "0755-1234 5678"), ["0755-1234 5678"])
+        XCTAssertEqual(Format.phoneNumbers(in: "13800006678 / 13900001111"), ["13800006678", "13900001111"])
+        XCTAssertEqual(Format.phoneNumbers(in: "+86 138 0000 6678"), ["+86 138 0000 6678"])
+        XCTAssertEqual(Format.phoneNumbers(in: "王店长"), [])
+        XCTAssertEqual(Format.phoneNumbers(in: "138****2043"), [], "打码的演示号码不能拨")
+        XCTAssertEqual(Format.phoneNumbers(in: "A13800006678"), [], "紧挨字母的是编号，不是电话")
+        XCTAssertEqual(Format.phoneNumbers(in: "12-07"), [], "太短的不是电话")
+        XCTAssertEqual(Format.dialURL(for: "138-0000 6678")?.absoluteString, "tel:13800006678")
+    }
+
     // MARK: - 勋章门槛
 
     func testMedalRulesDefaults() {

@@ -28,6 +28,8 @@ struct SettingsView: View {
     @State private var medalError: String?
     /// 当前输入对应的数据空间；切换空间后必须重新填充，不能串用另一套门槛。
     @State private var filledMedalMode: DataSpace?
+    /// 正在编辑的门槛输入框：数字键盘没有回车键，靠键盘上方的「完成」浮钮收起。
+    @FocusState private var medalField: MedalField?
 
     var body: some View {
         NavigationStack {
@@ -46,6 +48,7 @@ struct SettingsView: View {
                     .padding(.horizontal, 18)
                     .padding(.bottom, 40)
                 }
+                .keyboardDoneOverlay(focused: medalField != nil)
                 // 文件选择器：0×0 的透明挂载点，只为拿到一个独立的 sheet 槽位。
                 BackupPickerHost(isPresented: $showPicker) { url in
                     handlePickedFile(url)
@@ -509,16 +512,16 @@ struct SettingsView: View {
                 VStack(spacing: 0) {
                     medalRow(emoji: "⭐", title: "忙碌日", unit: "单",
                              keyboard: .numberPad, text: $medalBusyOrders,
-                             identifier: "medal.busyOrders")
+                             field: .busyOrders, identifier: "medal.busyOrders")
                     medalRow(emoji: "💰", title: "千元日", unit: nil,
                              keyboard: .decimalPad, text: $medalSalesAmount,
-                             identifier: "medal.salesAmount")
+                             field: .salesAmount, identifier: "medal.salesAmount")
                     medalRow(emoji: "🔥", title: "爆单", unit: "单",
                              keyboard: .numberPad, text: $medalHotOrders,
-                             identifier: "medal.hotOrders")
+                             field: .hotOrders, identifier: "medal.hotOrders")
                     medalRow(emoji: "💎", title: "王牌日", unit: nil,
                              keyboard: .decimalPad, text: $medalAceAmount,
-                             identifier: "medal.aceAmount")
+                             field: .aceAmount, identifier: "medal.aceAmount")
                     if let medalError {
                         Text(medalError)
                             .font(Theme.body(11.5))
@@ -543,6 +546,7 @@ struct SettingsView: View {
                           unit: String?,
                           keyboard: UIKeyboardType,
                           text: Binding<String>,
+                          field: MedalField,
                           identifier: String) -> some View {
         HStack(spacing: 9) {
             Text(emoji)
@@ -563,6 +567,7 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.ink)
                 .frame(width: 96)
                 .accessibilityIdentifier(identifier)
+                .focused($medalField, equals: field)
         }
         .padding(.vertical, 9)
     }
@@ -787,6 +792,11 @@ struct SettingsSheet: Identifiable {
     init(kind: Kind) {
         self.kind = kind
     }
+}
+
+/// 勋章门槛的四个数字输入框（焦点用）。
+private enum MedalField {
+    case busyOrders, salesAmount, hotOrders, aceAmount
 }
 
 // MARK: - 菜单行
