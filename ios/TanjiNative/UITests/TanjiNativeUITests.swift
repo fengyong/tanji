@@ -246,4 +246,44 @@ final class TanjiNativeUITests: XCTestCase {
         let expected = "\(calendar.component(.month, from: tomorrow))月\(day)日"
         XCTAssertTrue(value.contains(expected), "表单日期应是选中的那天（\(expected)），实际：\(value)")
     }
+
+    /// 走通「新建预约 → 保存 → 订单页出现这一张」的完整路径，且只建出一张单。
+    ///
+    /// 注意：这里发的 doubleTap **复现不了真人的快速连点**——把表单的防连点临时关掉
+    /// 这条用例照样通过（2026-12-07 实测）。所以它只是端到端冒烟，不证明防连点有效；
+    /// 「下一步」连跳的保护由单元测试 testRapidDoubleAdvanceDoesNotSkipAStep 覆盖。
+    func testSavingNewOrderCreatesExactlyOneOrder() {
+        XCTAssertTrue(app.staticTexts["今日安排"].waitForExistence(timeout: 8))
+        app.buttons["新建预约"].firstMatch.tap()
+        let store = app.textFields["order.field.store"]
+        XCTAssertTrue(store.waitForExistence(timeout: 6))
+        store.tap()
+        store.typeText("双击测试店\n")
+        // 总价必填：不填会被表单校验拦下。
+        let price = app.textFields["order.field.price"]
+        XCTAssertTrue(price.waitForExistence(timeout: 4), "新建表单应有「总价」输入框")
+        price.tap()
+        price.typeText("100")
+
+        // 滚到表单底部的保存按钮。
+        let save = app.buttons["order.save"].firstMatch
+        var swipes = 0
+        while !(save.exists && save.isHittable) && swipes < 8 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(save.isHittable, "应能滚到保存按钮")
+
+        save.doubleTap()
+        // 「今日安排」在表单底下也查得到，要等表单真正收起来再去点底部标签。
+        XCTAssertTrue(app.buttons["关闭"].firstMatch.waitForNonExistence(timeout: 8), "保存后表单应关闭")
+        XCTAssertTrue(app.staticTexts["今日安排"].waitForExistence(timeout: 4), "保存后应回到首页")
+
+        tabBarButton("订单").tap()
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+                                                    "order.row.", "双击测试店"))
+        let appeared = rows.firstMatch.waitForExistence(timeout: 8)
+        XCTAssertTrue(appeared, "订单页应出现刚建的单")
+        XCTAssertEqual(rows.count, 1, "连点两下保存只能建一张单")
+    }
 }

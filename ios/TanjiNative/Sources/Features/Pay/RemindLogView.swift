@@ -16,6 +16,8 @@ struct RemindLogView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var note = ""
+    /// 正在落盘：提交按钮点了之后到弹层关掉之前，不再接受第二次点击。
+    @State private var saving = false
 
     /// Web 版的快捷回复文案（`REMIND_QUICK`）。
     private static let quickReplies = ["说这周给", "说月底统一结", "财务走流程", "没回复/不接", "已转对公", "说拍完再结"]
@@ -59,6 +61,8 @@ struct RemindLogView: View {
                     PrimaryButton(title: "记下这次跟进") {
                         save()
                     }
+                    .disabled(saving)
+                    .accessibilityIdentifier("remind.save")
 
                     .padding(.horizontal, 20)
                     .padding(.top, 18)
@@ -141,11 +145,14 @@ struct RemindLogView: View {
 
     private func save() {
         // Web 版允许留空：留空就记一条「已催」，详情页按「已催」显示。
+        // 双击保护：连点两下会记成两次跟进。
+        guard !saving else { return }
         let trimmed = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
         // 追加前先取条数：封顶 50 条之后 length 不再增长，事后读会把「第 51 次」报成「第 50 次」。
         let seq = Logic.remindLogOf(order).count
         let capped = seq >= 50
 
+        saving = true
         Task {
             await model.addRemindEntry(orderId: order.id, note: trimmed)
             model.showToast(capped

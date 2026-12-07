@@ -175,4 +175,46 @@ final class AppModelTests: XCTestCase {
         let reloaded = await loadedModel(store)
         XCTAssertEqual(reloaded.order(2)?.accountId, 1, "改挂结果要落盘")
     }
+
+    @MainActor
+    private func modelWithOneOrder() async throws -> AppModel {
+        let store = makeStore()
+        let data = AppData(orders: [SampleOrder.make(id: 1)], accounts: [])
+        try store.persist(Snapshot(content: SnapshotContent(data: data), revision: 1,
+                                   savedAt: Format.isoString(), mode: DataSpace.work.rawValue), mode: .work)
+        return await loadedModel(store)
+    }
+
+    /// 双击「提审」：第二下落在原地替换出来的「发副片」上，不能连跳两步。
+    @MainActor
+    func testRapidDoubleAdvanceDoesNotSkipAStep() async throws {
+        let model = try await modelWithOneOrder()
+        let order = try XCTUnwrap(model.order(1))
+
+        let first = await model.advance(order, field: .submitted)
+        let second = await model.advance(try XCTUnwrap(model.order(1)), field: .short)
+
+        XCTAssertTrue(first)
+        XCTAssertFalse(second, "双击保护窗口内的第二次推进要被忽略")
+        XCTAssertNotNil(model.order(1)?.submittedAt)
+        XCTAssertNil(model.order(1)?.shortAt, "不能因为双击就连跳两步")
+    }
+
+    /// 保护窗口只挡连击：过了窗口再推进下一步照常生效。
+    @MainActor
+    func testAdvanceWorksAgainAfterDebounceWindow() async throws {
+        let previous = AppModel.advanceDebounce
+        AppModel.advanceDebounce = 0
+        defer { AppModel.advanceDebounce = previous }
+        let model = try await modelWithOneOrder()
+        let order = try XCTUnwrap(model.order(1))
+
+        let first = await model.advance(order, field: .submitted)
+        let second = await model.advance(order, field: .short)
+
+        XCTAssertTrue(first)
+        XCTAssertTrue(second)
+        XCTAssertNotNil(model.order(1)?.submittedAt)
+        XCTAssertNotNil(model.order(1)?.shortAt)
+    }
 }

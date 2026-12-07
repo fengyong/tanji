@@ -397,8 +397,19 @@ final class AppModel: ObservableObject {
     }
 
     /// 行内推进：到店打卡 / 提审 / 副片发出 / 正片发出。
-    func advance(_ order: Order, field: AdvanceField) async {
-        guard let index = data.orders.firstIndex(where: { $0.id == order.id }) else { return }
+    /// 返回这次推进是否生效并落盘。
+    ///
+    /// 「下一步」按钮是原地替换的（提审 → 发副片 → 发正片）：快速双击一下，第一下
+    /// 生效后按钮立刻变成下一步，第二下就会连跳两步。所以同一张单在很短时间内的
+    /// 再次推进直接忽略。
+    @discardableResult
+    func advance(_ order: Order, field: AdvanceField) async -> Bool {
+        guard let index = data.orders.firstIndex(where: { $0.id == order.id }) else { return false }
+        let now = Date()
+        if let last = lastAdvanceAt[order.id], now.timeIntervalSince(last) < Self.advanceDebounce {
+            return false
+        }
+        lastAdvanceAt[order.id] = now
         let stamp = Logic.nowString()
         switch field {
         case .shot: data.orders[index].shotAt = stamp
@@ -406,8 +417,13 @@ final class AppModel: ObservableObject {
         case .short: data.orders[index].shortAt = stamp
         case .long: data.orders[index].longAt = stamp
         }
-        await save()
+        return await save()
     }
+
+    /// 同一张单两次推进之间的最小间隔（秒）。
+    static var advanceDebounce: TimeInterval = 0.8
+
+    private var lastAdvanceAt: [Int: Date] = [:]
 
     enum AdvanceField {
         case shot, submitted, short, long

@@ -36,6 +36,8 @@ struct OrderFormView: View {
     /// 表单里的确认弹窗：撤销收款（订单 id + 类型）/ 放弃未保存的修改。
     /// 同一视图只挂一个 alert，所以统一成一个枚举。
     @State private var formAlert: FormAlert?
+    /// 正在落盘：提交按钮点了之后到弹层关掉之前，不再接受第二次点击。
+    @State private var saving = false
 
     private enum FormAlert {
         case revokeReceipt(id: Int, kind: String)
@@ -138,6 +140,7 @@ struct OrderFormView: View {
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
                                 .disabled(moneyLocked)
+                                .accessibilityIdentifier("order.field.price")
                         }
                         OrderFormRow(label: "定金（¥）") {
                             TextField(model.privacyHidden ? "¥✱✱✱" : "0 表示未约定定金", text: depositBinding)
@@ -195,6 +198,8 @@ struct OrderFormView: View {
                         PrimaryButton(title: isEditing ? "保存修改" : "保存预约") {
                             save()
                         }
+                        .disabled(saving)
+                        .accessibilityIdentifier("order.save")
                         .padding(.top, 18)
                     }
 
@@ -581,6 +586,8 @@ struct OrderFormView: View {
     // MARK: - 保存
 
     private func save() {
+        // 双击保护：落盘期间再点一次会建出两张一样的单。
+        guard !saving else { return }
         let trimmedStore = store.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedStore.isEmpty else {
             fail("请填写商家名称")
@@ -631,6 +638,7 @@ struct OrderFormView: View {
         let channel = resolvedProvider
         let targetAccount = resolvedAccountId
 
+        saving = true
         Task {
             let saved: Bool
             if let existing {
@@ -676,6 +684,7 @@ struct OrderFormView: View {
                 saved = await model.saveOrder(created)
             }
             guard saved else {
+                saving = false
                 fail("保存失败，修改仍保留在当前页面，请勿关闭并重试。")
                 return
             }

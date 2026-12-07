@@ -24,6 +24,9 @@ struct PaymentFormView: View {
     @State private var paidAt: Date
     @State private var note: String
     @State private var errorText: String?
+    /// 正在落盘：提交按钮点了之后到弹层关掉之前，不再接受第二次点击。
+    /// 金额是在点击时算好的，连点两下会把同一笔钱记两遍。
+    @State private var saving = false
 
     init(order: Order, kind: String, onSaved: (() -> Void)? = nil) {
         self.order = order
@@ -117,7 +120,8 @@ struct PaymentFormView: View {
                                  tint: Theme.green) {
                         save()
                     }
-                    .disabled(model.privacyHidden)
+                    .disabled(model.privacyHidden || saving)
+                    .accessibilityIdentifier("payment.save")
 
                     .padding(.horizontal, 20)
                     .padding(.top, 18)
@@ -216,6 +220,8 @@ struct PaymentFormView: View {
     // MARK: - 保存
 
     private func save() {
+        // 双击保护：金额是点击时算好的，连点两下会把同一笔钱记两遍。
+        guard !saving else { return }
         guard let cents = PaymentFormView.parseAmount(amountText), cents > 0 else {
             errorText = "金额必须是大于 0 的数字，最多两位小数"
             return
@@ -240,9 +246,11 @@ struct PaymentFormView: View {
                               method: method,
                               note: trimmedNote.isEmpty ? nil : trimmedNote)
 
+        saving = true
         Task {
             let saved = await model.addPayment(payment)
             guard saved else {
+                saving = false
                 errorText = "保存失败，收款仍保留在当前页面，请勿关闭并重试。"
                 return
             }
