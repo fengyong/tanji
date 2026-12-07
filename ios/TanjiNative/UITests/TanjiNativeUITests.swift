@@ -219,4 +219,31 @@ final class TanjiNativeUITests: XCTestCase {
         discard.tap()
         XCTAssertTrue(app.staticTexts["今日安排"].waitForExistence(timeout: 6), "放弃后应回到首页")
     }
+
+    /// 行程页选中哪一天，点「+」新建的预约就默认落在那天（原来固定是今天）。
+    func testNewOrderFromTripUsesSelectedDay() {
+        XCTAssertTrue(tabBarButton("行程").waitForExistence(timeout: 12))
+        tabBarButton("行程").tap()
+
+        // 选「明天」；明天跨月时先翻到下个月。
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
+        if calendar.component(.month, from: tomorrow) != calendar.component(.month, from: today) {
+            let next = app.buttons["下个月"].firstMatch
+            XCTAssertTrue(next.waitForExistence(timeout: 6))
+            next.tap()
+        }
+        let day = calendar.component(.day, from: tomorrow)
+        let cell = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(day) 日，")).firstMatch
+        XCTAssertTrue(cell.waitForExistence(timeout: 6), "月历里应有明天那一格")
+        cell.tap()
+
+        app.buttons["新建预约"].firstMatch.tap()
+        let picker = app.buttons["日期选择器"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 6), "新建表单应有日期选择器")
+        let value = (picker.value as? String) ?? ""
+        let expected = "\(calendar.component(.month, from: tomorrow))月\(day)日"
+        XCTAssertTrue(value.contains(expected), "表单日期应是选中的那天（\(expected)），实际：\(value)")
+    }
 }

@@ -787,6 +787,13 @@ struct OrderFormView: View {
         return Logic.moneyCents(value)
     }
 
+    /// 给「在某一天新建」的入口用：把日期带进表单，时间取默认的 10:00。
+    /// `day` 是 'YYYY-MM-DD'。
+    static func presetAppt(onDay day: String) -> String {
+        let parts = Format.businessCalendar.dateComponents([.hour, .minute], from: defaultTime())
+        return String(format: "%@T%02d:%02d", day, parts.hour ?? 10, parts.minute ?? 0)
+    }
+
     private static func defaultDay() -> Date {
         Format.businessCalendar.startOfDay(for: Date())
     }

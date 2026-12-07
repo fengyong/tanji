@@ -55,7 +55,8 @@ struct TripView: View {
             case .edit(let order):
                 OrderFormView(order: order)
             case .newOrder:
-                OrderFormView(order: nil)
+                // 带上行程页选中的日期：在日历上挑了别的日子再点「+」，存下来的还是今天就错了。
+                OrderFormView(order: nil, presetAppt: OrderFormView.presetAppt(onDay: model.selectedDay))
             }
         }
         .navigationTitle("行程")
