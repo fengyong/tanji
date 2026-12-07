@@ -423,6 +423,59 @@ final class TanjiNativeUITests: XCTestCase {
                       "里程碑节点要读出状态，实际：\(value)")
     }
 
+    func testOrderDetailReflowsAtLargeTextSizes() {
+        let categories = ["UICTContentSizeCategoryL", "UICTContentSizeCategoryXXXL",
+                          "UICTContentSizeCategoryAccessibilityXXXL"]
+        for (index, category) in categories.enumerated() {
+            app.terminate()
+            app.launchArguments = ["-UIPreferredContentSizeCategoryName", category]
+            if index == 0 { app.launchArguments.append("-tanji-reset") }
+            app.launch()
+            XCTAssertTrue(tabBarButton("订单").waitForExistence(timeout: 12))
+            tabBarButton("订单").tap()
+            let search = app.searchFields.firstMatch
+            XCTAssertTrue(search.waitForExistence(timeout: 6))
+            search.tap()
+            search.typeText("栖里民宿\n")
+            let row = app.buttons["order.row.12"]
+            XCTAssertTrue(row.waitForExistence(timeout: 6))
+            row.tap()
+
+            let published = app.buttons["order.milestone.publishedAt"]
+            XCTAssertTrue(published.waitForExistence(timeout: 6))
+            if index == 0 {
+                published.tap()
+                let completed = NSPredicate(format: "value ENDSWITH %@", "，已完成")
+                expectation(for: completed, evaluatedWith: published)
+                waitForExpectations(timeout: 6)
+            }
+
+            let first = app.buttons["order.milestone.shotAt"]
+            let second = app.buttons["order.milestone.submittedAt"]
+            XCTAssertTrue(first.exists)
+            XCTAssertTrue(second.exists)
+            let width = app.windows.firstMatch.frame.width
+            for node in [first, second] {
+                XCTAssertGreaterThan(node.frame.width, 0)
+                XCTAssertGreaterThanOrEqual(node.frame.minX, 0)
+                XCTAssertLessThanOrEqual(node.frame.maxX, width)
+                XCTAssertTrue((node.value as? String ?? "").hasSuffix("，已完成"))
+            }
+            if index == 0 {
+                XCTAssertEqual(first.frame.minY, second.frame.minY, accuracy: 1)
+            } else {
+                XCTAssertGreaterThanOrEqual(second.frame.minY, first.frame.maxY,
+                                            "空间不足时轨道应纵向重排，而不是挤成一行")
+            }
+            if index == 2 {
+                let status = app.descendants(matching: .any)["order.expected-payment-status"].firstMatch
+                XCTAssertTrue(status.exists)
+                XCTAssertLessThanOrEqual(status.frame.maxX, width)
+                XCTAssertGreaterThan(status.frame.height, 60, "AX5 的长到账标签应换行显示")
+            }
+        }
+    }
+
     func testSeparateReminderSubmissionsWithSameNotePersist() {
         XCTAssertTrue(tabBarButton("收款").waitForExistence(timeout: 12))
         tabBarButton("收款").tap()

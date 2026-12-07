@@ -185,6 +185,41 @@ final class ThemeTests: XCTestCase {
     }
 
     @MainActor
+    func testFiveMilestonesUseAvailableWidthRatherThanTypeSizeCategory() throws {
+        let previous = ThemeScale.shared.sizeCategory
+        defer { ThemeScale.shared.sizeCategory = previous }
+        let steps: [OrderDetailView.Milestone] = [
+            .init(id: "shotAt", title: "拍摄", time: "2026-12-05T10:00", ink: Theme.brandInk, big: false),
+            .init(id: "submittedAt", title: "提审", time: "2026-12-05T11:00", ink: Theme.blue, big: false),
+            .init(id: "shortAt", title: "副片发出", time: "2026-12-05T12:00", ink: Theme.purple, big: true),
+            .init(id: "longAt", title: "正片发出", time: "2026-12-05T13:00", ink: Theme.green, big: true),
+            .init(id: "publishedAt", title: "发布", time: "2026-12-05T14:00", ink: Theme.ink2, big: false)
+        ]
+        let sizes: [(ContentSizeCategory, DynamicTypeSize)] = [
+            (.large, .large),
+            (.extraExtraExtraLarge, .xxxLarge),
+            (.accessibilityExtraExtraExtraLarge, .accessibility5)
+        ]
+        for (category, typeSize) in sizes {
+            ThemeScale.shared.sizeCategory = category
+            let track = OrderDetailView.MilestoneTrack(milestones: steps, mark: { _ in })
+                .environment(\.dynamicTypeSize, typeSize)
+            let detailWidth: CGFloat = 393 - 40 - 28
+            let compact = try renderedSize(track, width: detailWidth)
+            let wide = try renderedSize(track, width: 1400)
+
+            XCTAssertLessThanOrEqual(compact.width, detailWidth, "\(category)")
+            if category == .large {
+                XCTAssertEqual(compact.height, wide.height, accuracy: 0.5)
+                XCTAssertLessThan(compact.height, 100)
+            } else {
+                XCTAssertGreaterThan(compact.height, wide.height * 2, "\(category) 应逐行展示")
+                XCTAssertGreaterThanOrEqual(compact.height, 5 * 44 + 4 * 12)
+            }
+        }
+    }
+
+    @MainActor
     private func renderedSize<V: View>(_ view: V, width: CGFloat? = nil) throws -> CGSize {
         let renderer = ImageRenderer(content: view)
         renderer.proposedSize = ProposedViewSize(width: width, height: nil)

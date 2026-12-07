@@ -9,8 +9,6 @@ struct OrderDetailView: View {
     var onChanged: (() -> Void)?
 
     @EnvironmentObject private var model: AppModel
-    /// 辅助功能字号下轨道各格改回均分宽度（见 `milestoneCell`）。
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
 
     @State private var showPayment: OrderPaymentTarget?
@@ -264,7 +262,7 @@ struct OrderDetailView: View {
 
     // MARK: - 交付里程碑
 
-    private struct Milestone: Identifiable {
+    struct Milestone: Identifiable {
         let id: String
         let title: String
         let time: String?
@@ -293,18 +291,7 @@ struct OrderDetailView: View {
                 .font(Theme.body(10, weight: .heavy))
                 .tracking(1.2)
                 .foregroundStyle(Theme.sub)
-            HStack(alignment: .top, spacing: 0) {
-                ForEach(Array(milestones.enumerated()), id: \.element.id) { index, step in
-                    if index > 0 {
-                        Rectangle()
-                            .fill(isDone(milestones[index - 1]) ? Theme.brand : Theme.line)
-                            .frame(height: 2)
-                            .padding(.top, step.big ? 21 : 17)
-                            .frame(maxWidth: .infinity)
-                    }
-                    milestoneCell(step)
-                }
-            }
+            MilestoneTrack(milestones: milestones, mark: mark)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -313,67 +300,90 @@ struct OrderDetailView: View {
         .padding(.top, 14)
     }
 
-    private func milestoneCell(_ step: Milestone) -> some View {
-        let done = isDone(step)
-        let isNext = nextMilestoneID == step.id
-        return Button {
-            mark(step.id)
-        } label: {
-            VStack(spacing: 5) {
-                ZStack {
-                    Circle()
-                        .fill(done ? step.ink : Theme.paperDeep)
-                        .frame(width: step.big ? 34 : 26, height: step.big ? 34 : 26)
-                        .overlay {
-                            Circle()
-                                .stroke(done ? .clear : (isNext ? step.ink : Theme.line), lineWidth: 2)
+    struct MilestoneTrack: View {
+        let milestones: [Milestone]
+        let mark: (String) -> Void
+
+        var body: some View {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(Array(milestones.enumerated()), id: \.element.id) { index, step in
+                        if index > 0 {
+                            Rectangle()
+                                .fill(isDone(milestones[index - 1]) ? Theme.brand : Theme.line)
+                                .frame(height: 2)
+                                .padding(.top, step.big ? 21 : 17)
+                                .frame(minWidth: 8, maxWidth: .infinity)
+                                .accessibilityHidden(true)
                         }
-                    if done {
-                        Image(systemName: "checkmark")
-                            .font(Theme.body(step.big ? 13 : 10, weight: .heavy))
-                            .foregroundStyle(Theme.onHero)
-                    } else if isNext {
-                        Circle()
-                            .fill(step.ink)
-                            .frame(width: 7, height: 7)
+                        milestoneCell(step, vertical: false)
                     }
                 }
-                .frame(height: 36)
-                Text(step.title)
-                    .font(Theme.body(10, weight: .bold))
-                    .foregroundStyle(done ? step.ink : Theme.ink2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Text(done ? Format.fmtDT(step.time) : (isNext ? "点击标记" : ""))
-                    .font(Theme.body(9.5))
-                    .foregroundStyle(Theme.sub)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(milestones) { step in
+                        milestoneCell(step, vertical: true)
+                    }
+                }
             }
-            .frame(maxWidth: .infinity)
         }
-        .frame(minHeight: 44)
-        .buttonStyle(.plain)
-        // 常规字号下各格先占足自己文字的宽度，连线分剩下的。
-        // 不然格子和连线 9 等分，每格只有三十几点，时间会被截成「12-07 1…」。
-        // 辅助功能字号下文字本身比卡片还宽，保持均分、在格内缩放。
-        .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
-        // 读屏要听得出这一格的状态：已完成的时间 / 下一步 / 还没轮到。
-        .accessibilityLabel(step.title)
-        .accessibilityValue(done ? "\(Format.fmtDT(step.time))，已完成"
-                                   : (isNext ? "下一步，点两下标记" : "未标记"))
-        .accessibilityHint(done ? "清除这个标记" : "")
-        .opacity(isNext || done ? 1 : 0.5)
-    }
 
-    private func isDone(_ step: Milestone) -> Bool {
-        guard let time = step.time else { return false }
-        return !time.isEmpty
-    }
+        private func milestoneCell(_ step: Milestone, vertical: Bool) -> some View {
+            let done = isDone(step)
+            let isNext = milestones.first { !isDone($0) }?.id == step.id
+            let layout = vertical
+                ? AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+                : AnyLayout(VStackLayout(spacing: 5))
+            return Button {
+                mark(step.id)
+            } label: {
+                layout {
+                    ZStack {
+                        Circle()
+                            .fill(done ? step.ink : Theme.paperDeep)
+                            .frame(width: step.big ? 34 : 26, height: step.big ? 34 : 26)
+                            .overlay {
+                                Circle()
+                                    .stroke(done ? .clear : (isNext ? step.ink : Theme.line), lineWidth: 2)
+                            }
+                        if done {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: step.big ? 13 : 10, weight: .heavy))
+                                .foregroundStyle(Theme.onHero)
+                        } else if isNext {
+                            Circle()
+                                .fill(step.ink)
+                                .frame(width: 7, height: 7)
+                        }
+                    }
+                    .frame(width: vertical ? 36 : nil, height: 36)
+                    .accessibilityHidden(true)
+                    VStack(alignment: vertical ? .leading : .center, spacing: 5) {
+                        Text(step.title)
+                            .font(Theme.body(10, weight: .bold))
+                            .foregroundStyle(done ? step.ink : Theme.ink2)
+                        Text(done ? Format.fmtDT(step.time) : (isNext ? "点击标记" : ""))
+                            .font(Theme.body(9.5))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: vertical ? .leading : .center)
+                .contentShape(Rectangle())
+            }
+            .frame(minHeight: 44)
+            .buttonStyle(.plain)
+            .fixedSize(horizontal: !vertical, vertical: true)
+            .accessibilityLabel(step.title)
+            .accessibilityValue(done ? "\(Format.fmtDT(step.time))，已完成"
+                                       : (isNext ? "下一步，点两下标记" : "未标记"))
+            .accessibilityHint(done ? "清除这个标记" : "")
+            .accessibilityIdentifier("order.milestone.\(step.id)")
+            .opacity(isNext || done ? 1 : 0.5)
+        }
 
-    /// 下一个待标记的里程碑 id。
-    private var nextMilestoneID: String? {
-        milestones.first { isDone($0) == false }?.id
+        private func isDone(_ step: Milestone) -> Bool {
+            !(step.time ?? "").isEmpty
+        }
     }
 
     /// 里程碑是否已打点。
