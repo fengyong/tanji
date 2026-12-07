@@ -218,6 +218,81 @@ final class AppModelTests: XCTestCase {
         XCTAssertNotNil(model.order(1)?.shortAt)
     }
 
+    @MainActor
+    func testRemindSubmissionRetriesWithoutAppendingAgain() async throws {
+        let store = makeStore()
+        let data = AppData(orders: [SampleOrder.make(id: 1)])
+        try store.persist(Snapshot(content: SnapshotContent(data: data), revision: 1,
+                                   savedAt: Format.isoString(), mode: "work"), mode: .work)
+        let model = await loadedModel(store)
+        let db = try SQLiteDatabase(path: store.databaseURL.path)
+        try db.execute("""
+        CREATE TRIGGER fail_remind_delete BEFORE DELETE ON orders
+        WHEN OLD.mode='work' BEGIN SELECT RAISE(ABORT, 'forced save failure'); END
+        """)
+        let submission = RemindLogSubmission()
+
+        for _ in 0..<2 {
+            let saved = await submission.save(model: model, orderID: 1, note: "说月底统一结")
+            XCTAssertFalse(saved)
+            XCTAssertTrue(submission.hasSubmitted)
+            XCTAssertEqual(model.order(1)?.remindEntries.count, 1)
+            let disk = try XCTUnwrap(store.loadSnapshot(mode: .work).snapshot)
+            XCTAssertEqual(disk.content.orders[0].remindEntries.count, 0)
+        }
+
+        try db.execute("DROP TRIGGER fail_remind_delete")
+        let saved = await submission.save(model: model, orderID: 1, note: "说月底统一结")
+        XCTAssertTrue(saved)
+        XCTAssertNil(model.storageAlert)
+        let disk = try XCTUnwrap(store.loadSnapshot(mode: .work).snapshot)
+        XCTAssertEqual(disk.content.orders[0].remindEntries.count, 1)
+        XCTAssertEqual(disk.content.orders[0].remindEntries[0].note, "说月底统一结")
+
+        let nextSubmission = RemindLogSubmission()
+        let nextSaved = await nextSubmission.save(model: model, orderID: 1, note: "说月底统一结")
+        XCTAssertTrue(nextSaved)
+        let nextDisk = try XCTUnwrap(store.loadSnapshot(mode: .work).snapshot)
+        XCTAssertEqual(nextDisk.content.orders[0].remindEntries.count, 2,
+                       "另一次主动跟进即使备注相同，也应允许记录")
+    }
+
+    @MainActor
+    func testRemindSubmissionRetryOnlyEvictsOneEntryAtCapacity() async throws {
+        let store = makeStore()
+        var order = SampleOrder.make(id: 1)
+        let original = (0..<50).map { RemindEntry(at: "2026-12-01T10:00", note: "原记录-\($0)") }
+        order.remindLog = original
+        try store.persist(Snapshot(content: SnapshotContent(data: AppData(orders: [order])), revision: 1,
+                                   savedAt: Format.isoString(), mode: "work"), mode: .work)
+        let model = await loadedModel(store)
+        let db = try SQLiteDatabase(path: store.databaseURL.path)
+        try db.execute("""
+        CREATE TRIGGER fail_remind_delete BEFORE DELETE ON orders
+        WHEN OLD.mode='work' BEGIN SELECT RAISE(ABORT, 'forced save failure'); END
+        """)
+        let submission = RemindLogSubmission()
+
+        for _ in 0..<2 {
+            let saved = await submission.save(model: model, orderID: 1, note: "这次跟进")
+            XCTAssertFalse(saved)
+            let entries = try XCTUnwrap(model.order(1)).remindEntries
+            XCTAssertEqual(entries.count, 50)
+            XCTAssertEqual(Array(entries.dropLast()), Array(original.dropFirst()))
+        }
+        let beforeRetry = try XCTUnwrap(store.loadSnapshot(mode: .work).snapshot)
+        XCTAssertEqual(beforeRetry.content.orders[0].remindEntries, original)
+
+        try db.execute("DROP TRIGGER fail_remind_delete")
+        let saved = await submission.save(model: model, orderID: 1, note: "这次跟进")
+        XCTAssertTrue(saved)
+        let disk = try XCTUnwrap(store.loadSnapshot(mode: .work).snapshot)
+        let entries = disk.content.orders[0].remindEntries
+        XCTAssertEqual(entries.count, 50)
+        XCTAssertEqual(Array(entries.dropLast()), Array(original.dropFirst()))
+        XCTAssertEqual(entries.last?.note, "这次跟进")
+    }
+
     /// 落盘失败时每个写接口都要返回 false（界面据此不弹成功提示），并把原因挂到横幅上。
     @MainActor
     func testWritesReportFailureWhenDiskSaveFails() async throws {

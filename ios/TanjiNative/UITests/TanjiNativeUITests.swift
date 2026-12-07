@@ -423,6 +423,47 @@ final class TanjiNativeUITests: XCTestCase {
                       "里程碑节点要读出状态，实际：\(value)")
     }
 
+    func testSeparateReminderSubmissionsWithSameNotePersist() {
+        XCTAssertTrue(tabBarButton("收款").waitForExistence(timeout: 12))
+        tabBarButton("收款").tap()
+        let followUp = button(containing: "记一次跟进")
+        XCTAssertTrue(followUp.waitForExistence(timeout: 6))
+        for _ in 0..<8 where !followUp.isHittable { app.swipeUp() }
+        XCTAssertTrue(followUp.isHittable)
+        followUp.tap()
+
+        let summary = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "记录时间自动取现在")
+        ).firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 6))
+        let text = summary.label
+        let count = text.range(of: #"(?<=已催 )\d+"#, options: .regularExpression)
+            .flatMap { Int(text[$0]) } ?? 0
+
+        for expectedCount in (count + 1)...(count + 2) {
+            let note = app.textFields["remind.note"]
+            XCTAssertTrue(note.waitForExistence(timeout: 6))
+            XCTAssertTrue(note.isEnabled)
+            button(containing: "说月底统一结").tap()
+            app.buttons["remind.save"].tap()
+            XCTAssertTrue(note.waitForNonExistence(timeout: 6))
+            followUp.tap()
+            XCTAssertTrue(summary.waitForExistence(timeout: 6))
+            XCTAssertTrue(summary.label.contains("已催 \(expectedCount) 次"))
+        }
+
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(tabBarButton("收款").waitForExistence(timeout: 12))
+        tabBarButton("收款").tap()
+        XCTAssertTrue(followUp.waitForExistence(timeout: 6))
+        for _ in 0..<8 where !followUp.isHittable { app.swipeUp() }
+        followUp.tap()
+        XCTAssertTrue(summary.waitForExistence(timeout: 6))
+        XCTAssertTrue(summary.label.contains("已催 \(count + 2) 次"))
+    }
+
     /// 账号表单和订单表单一样：有未保存的修改时关闭要先确认，不能一点就丢。
     func testAccountFormAsksBeforeDiscardingChanges() {
         XCTAssertTrue(tabBarButton("统计").waitForExistence(timeout: 12), "应出现底部标签栏")

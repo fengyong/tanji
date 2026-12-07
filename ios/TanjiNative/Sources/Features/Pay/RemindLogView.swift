@@ -18,6 +18,7 @@ struct RemindLogView: View {
     @State private var note = ""
     /// 正在落盘：提交按钮点了之后到弹层关掉之前，不再接受第二次点击。
     @State private var saving = false
+    @StateObject private var submission = RemindLogSubmission()
 
     /// Web 版的快捷回复文案（`REMIND_QUICK`）。
     private static let quickReplies = ["说这周给", "说月底统一结", "财务走流程", "没回复/不接", "已转对公", "说拍完再结"]
@@ -36,9 +37,12 @@ struct RemindLogView: View {
 
                     quickSection
                         .padding(.horizontal, 20)
+                        .disabled(saving || submission.hasSubmitted)
 
                     PayFormRow(label: "对方答复") {
                         TextField("如：财务走流程，15 号打款", text: $note)
+                            .disabled(saving || submission.hasSubmitted)
+                            .accessibilityIdentifier("remind.note")
                             .multilineTextAlignment(.trailing)
                             .font(Theme.body(14))
                             .foregroundStyle(Theme.ink)
@@ -154,7 +158,7 @@ struct RemindLogView: View {
 
         saving = true
         Task {
-            guard await model.addRemindEntry(orderId: order.id, note: trimmed) else {
+            guard await submission.save(model: model, orderID: order.id, note: trimmed) else {
                 // 没存住：不提示「已记录」，留在本页（横幅会说明原因），按钮恢复可点。
                 saving = false
                 return
@@ -165,5 +169,19 @@ struct RemindLogView: View {
             dismiss()
             onSaved?()
         }
+    }
+}
+
+@MainActor
+final class RemindLogSubmission: ObservableObject {
+    @Published private(set) var hasSubmitted = false
+
+    func save(model: AppModel, orderID: Int, note: String) async -> Bool {
+        if hasSubmitted {
+            return await model.save()
+        }
+        // 写盘失败也会保留追加结果，重试不能再次挤掉历史记录。
+        hasSubmitted = true
+        return await model.addRemindEntry(orderId: orderID, note: note)
     }
 }
