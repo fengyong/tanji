@@ -22,7 +22,11 @@ struct AccountFormView: View {
     @State private var avatar: String?
     @State private var pickerItem: PhotosPickerItem?
     @State private var errorText: String?
-    @State private var showDeleteConfirm = false
+    /// 表单里的确认弹窗：删除账号 / 放弃未保存的修改。同一视图只挂一个 alert，所以统一成一个枚举。
+    @State private var formAlert: FormAlert?
+    /// 打开表单时的内容指纹（用于判断「有未保存的修改」）。
+    @State private var initialFingerprint = ""
+    @State private var didCaptureBaseline = false
     /// 对外登记等级（Lv.5 / Lv.6 / Lv.7）：只用于对外登记，不参与勋章判定。
     @State private var level: AccountLevel
     /// 新建账号的默认标识色是否已按账号数取过（避免覆盖用户手选）。
@@ -34,6 +38,11 @@ struct AccountFormView: View {
     @State private var saving = false
     /// 手机号输入框是否正在编辑：电话键盘没有回车键，靠键盘上方的「完成」浮钮收起。
     @FocusState private var phoneFocused: Bool
+
+    private enum FormAlert {
+        case delete
+        case discardChanges
+    }
 
     private var isEditing: Bool { account != nil }
 
@@ -100,7 +109,7 @@ struct AccountFormView: View {
                         .padding(.top, 18)
                         if isEditing {
                             GhostButton(title: "删除账号", systemImage: "trash", tint: Theme.red) {
-                                showDeleteConfirm = true
+                                formAlert = .delete
                             }
                             .padding(.top, 9)
                         }
@@ -115,11 +124,28 @@ struct AccountFormView: View {
         // 弹层自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住。
         .storageAlertBar()
         .toastHost()
-        .alert("删除账号", isPresented: $showDeleteConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("删除", role: .destructive) { delete() }
+        // 有未保存的修改时不让下滑直接关掉：只能点右上角关闭，并且会先确认。
+        .interactiveDismissDisabled(hasUnsavedChanges)
+        .alert(formAlertTitle, isPresented: formAlertBinding) {
+            switch formAlert {
+            case .delete:
+                Button("取消", role: .cancel) {}
+                Button("删除", role: .destructive) { delete() }
+            case .discardChanges:
+                Button("继续编辑", role: .cancel) {}
+                Button("放弃修改", role: .destructive) { dismiss() }
+            case nil:
+                EmptyView()
+            }
         } message: {
-            Text(deleteMessage)
+            switch formAlert {
+            case .delete:
+                Text(deleteMessage)
+            case .discardChanges:
+                Text("已填的内容不会保存。")
+            case nil:
+                EmptyView()
+            }
         }
         .fullScreenCover(item: $cropCandidate) { candidate in
             AvatarCropView(image: candidate.image) { cropped in
@@ -134,11 +160,55 @@ struct AccountFormView: View {
         }
         .onAppear {
             // 新建账号的默认标识色：按已有账号数取色（与 Web 版 openAccount 同口径）。
+            let defaultColor = model.accounts.count % AccountPalette.swatches.count
             if account == nil && !didApplyDefaultColor {
                 didApplyDefaultColor = true
-                colorIndex = model.accounts.count % AccountPalette.swatches.count
+                colorIndex = defaultColor
+            }
+            // 基线只取一次：裁剪头像的全屏页关掉后这里会再进来，不能把改动当成「已保存」。
+            // 新建账号的默认标识色是程序设的，不算用户改动，所以基线按设完之后的颜色算。
+            if !didCaptureBaseline {
+                didCaptureBaseline = true
+                initialFingerprint = Self.fingerprint(
+                    name: account?.name ?? "", phone: account?.phone ?? "", douyin: account?.douyin ?? "",
+                    colorIndex: account?.color ?? defaultColor, avatar: account?.avatar,
+                    level: account?.level.flatMap(AccountLevel.init(rawValue:)) ?? AccountLevel.standard)
             }
         }
+    }
+
+    // MARK: - 未保存的修改
+
+    private var formAlertBinding: Binding<Bool> {
+        Binding(get: { formAlert != nil }, set: { if !$0 { formAlert = nil } })
+    }
+
+    private var formAlertTitle: String {
+        switch formAlert {
+        case .delete: return "删除账号"
+        case .discardChanges: return "放弃未保存的修改？"
+        case nil: return ""
+        }
+    }
+
+    private var hasUnsavedChanges: Bool {
+        initialFingerprint != Self.fingerprint(name: name, phone: phone, douyin: douyin,
+                                               colorIndex: colorIndex, avatar: avatar, level: level)
+    }
+
+    /// 关闭表单：有改动先确认，没改动直接关。
+    private func requestClose() {
+        if hasUnsavedChanges {
+            formAlert = .discardChanges
+        } else {
+            dismiss()
+        }
+    }
+
+    /// 表单内容指纹（用于「有未保存的修改」判定）。
+    private static func fingerprint(name: String, phone: String, douyin: String,
+                                    colorIndex: Int, avatar: String?, level: AccountLevel) -> String {
+        [name, phone, douyin, String(colorIndex), avatar ?? "-", level.rawValue].joined(separator: "\u{1}")
     }
 
     // MARK: - 顶栏
@@ -152,7 +222,7 @@ struct AccountFormView: View {
             }
             Spacer(minLength: 0)
             IconButton(systemName: "xmark", accessibility: "关闭") {
-                dismiss()
+                requestClose()
             }
         }
         .padding(.horizontal, 20)

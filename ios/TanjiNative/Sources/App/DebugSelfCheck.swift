@@ -1,4 +1,5 @@
 import Foundation
+import UserNotifications
 
 #if DEBUG
 /// 调试自检钩子（仅 Debug 构建，Release 不含）：
@@ -11,6 +12,8 @@ import Foundation
 ///                       上一轮用例留下的隐藏状态会影响下一轮；要「金额可见」开头的用例带上它。
 ///   -tanji-toast      启动后立刻弹一条提示条（截图自测玻璃浮层用）
 ///   -tanji-form       启动后直接弹出「新建预约」表单（截图自测深色下的输入控件用）
+///   -tanji-notify-denied 把通知中心换成「系统权限已被拒」的假实现（仅 UI 测试：
+///                       XCUITest 没法重置通知权限，真机上也没法稳定复现「被拒」）
 enum DebugSelfCheck {
     static var arguments: [String] { ProcessInfo.processInfo.arguments }
 
@@ -42,5 +45,21 @@ enum DebugSelfCheck {
 
     /// 启动后直接弹出新建预约表单：截图自测深色下的输入控件用。
     static var openOrderForm: Bool { arguments.contains("-tanji-form") }
+
+    /// 把通知中心换成「系统权限已被拒」的假实现（仅 UI 测试）。
+    static var forceNotifyDenied: Bool { arguments.contains("-tanji-notify-denied") }
+}
+
+/// 「系统通知权限已被拒」的假通知中心：不排任何通知，只如实回答权限状态。
+struct DebugDeniedNotificationCenter: NotificationManaging {
+    func authorizationStatus() async -> NotificationAuthorization { .denied }
+
+    func requestAuthorization() async throws -> Bool { false }
+
+    func pendingNotificationRequests() async -> [UNNotificationRequest] { [] }
+
+    func removePendingNotificationRequests(withIdentifiers identifiers: [String]) {}
+
+    func add(_ request: UNNotificationRequest) async throws {}
 }
 #endif

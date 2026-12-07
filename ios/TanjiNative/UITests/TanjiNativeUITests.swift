@@ -422,4 +422,66 @@ final class TanjiNativeUITests: XCTestCase {
         XCTAssertTrue(value == "下一步，点两下标记" || value.hasSuffix("，已完成"),
                       "里程碑节点要读出状态，实际：\(value)")
     }
+
+    /// 账号表单和订单表单一样：有未保存的修改时关闭要先确认，不能一点就丢。
+    func testAccountFormAsksBeforeDiscardingChanges() {
+        XCTAssertTrue(tabBarButton("统计").waitForExistence(timeout: 12), "应出现底部标签栏")
+        tabBarButton("统计").tap()
+        let gear = app.buttons["打开设置"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 6))
+        gear.tap()
+        let add = app.buttons["account.add"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 6), "设置页应有「添加」账号入口")
+        // 设置页和账号表单各有一个「关闭」：要的是最上面那层（能点到的那个）。
+        func formClose() -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label == %@", "关闭"))
+                .allElementsBoundByIndex.first { $0.isHittable }
+                ?? app.buttons["关闭"].firstMatch
+        }
+
+        // 什么都没填：直接关闭。新建账号的默认标识色是程序设的，不算改动。
+        add.tap()
+        let nameField = app.textFields["account.field.name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 6))
+        formClose().tap()
+        XCTAssertTrue(nameField.waitForNonExistence(timeout: 6), "没填内容时应直接关闭账号表单")
+
+        // 填了内容：先确认。
+        add.tap()
+        XCTAssertTrue(nameField.waitForExistence(timeout: 6))
+        nameField.tap()
+        nameField.typeText("测试账号")
+        formClose().tap()
+        let discard = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "放弃修改")).firstMatch
+        let keepEditing = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "继续编辑")).firstMatch
+        XCTAssertTrue(discard.waitForExistence(timeout: 4), "有未保存的修改时应先确认")
+        keepEditing.tap()
+        XCTAssertTrue(nameField.waitForExistence(timeout: 4), "选「继续编辑」应留在表单")
+        XCTAssertEqual(nameField.value as? String, "测试账号", "选「继续编辑」后已填内容要还在")
+        formClose().tap()
+        XCTAssertTrue(discard.waitForExistence(timeout: 4))
+        discard.tap()
+        XCTAssertTrue(nameField.waitForNonExistence(timeout: 6), "放弃后应回到设置页")
+    }
+
+    /// 系统通知权限被拒时，app 里的提醒开关即使开着也发不出提醒：设置页要如实标「未生效」。
+    /// XCUITest 没法重置通知权限，用 Debug 启动参数把通知中心换成「已被拒」的假实现。
+    func testSettingsFlagsReminderWhenSystemPermissionDenied() {
+        app.launchArguments = ["-tanji-reset", "-tanji-notify-denied"]
+        app.launch()
+        XCTAssertTrue(tabBarButton("统计").waitForExistence(timeout: 12), "应出现底部标签栏")
+        tabBarButton("统计").tap()
+        let gear = app.buttons["打开设置"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 6))
+        gear.tap()
+        let badge = app.staticTexts["未生效"].firstMatch
+        var swipes = 0
+        while !badge.exists && swipes < 8 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(badge.waitForExistence(timeout: 6), "系统权限被拒时，提醒开关开着也要标「未生效」")
+    }
 }

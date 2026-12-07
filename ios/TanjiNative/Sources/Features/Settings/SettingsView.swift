@@ -31,6 +31,10 @@ struct SettingsView: View {
     /// 正在编辑的门槛输入框：数字键盘没有回车键，靠键盘上方的「完成」浮钮收起。
     @FocusState private var medalField: MedalField?
 
+    /// 系统通知权限是否被拒：app 里的提醒开关开着，提醒其实也发不出去，要如实标出来。
+    @State private var notificationDenied = false
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -75,6 +79,11 @@ struct SettingsView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     PrivacyToggleButton()
                 }
+            }
+            .onAppear(perform: refreshNotificationStatus)
+            // 用户可能刚去系统设置里改了通知权限，回到 app 时重查。
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { refreshNotificationStatus() }
             }
         }
         .sheet(item: $sheet) { payload in
@@ -184,6 +193,8 @@ struct SettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
+                    // 这一块点开是编辑账号：加上箭头，不然看着只是资料展示。
+                    SettingsChevron()
                 }
                 .contentShape(Rectangle())
             }
@@ -330,11 +341,14 @@ struct SettingsView: View {
 
     /// 恢复替换前的数据：撤回最近一次导入或清空。
     private func restoreRow(showsDivider: Bool) -> some View {
-        Button {
+        let available = model.checkpointPayload() != nil
+        return Button {
             showRestoreConfirm = true
         } label: {
             SettingsMenuRow(title: "恢复替换前的数据",
-                           subtitle: "撤回最近一次导入或清空，仅保留最近一份",
+                           subtitle: available
+                               ? "撤回最近一次导入或清空，仅保留最近一份"
+                               : "还没有替换前备份；导入或清空数据时会自动留一份",
                            showsDivider: showsDivider,
                            leading: {
                                SettingsMenuIcon(systemName: "arrow.uturn.backward",
@@ -345,11 +359,15 @@ struct SettingsView: View {
         }
         .frame(minHeight: 44)
         .buttonStyle(.plain)
+        // 没有恢复点时点进去只是一个空的确认框：入口直接置灰，原因写在副标题里。
+        .disabled(!available)
+        .opacity(available ? 1 : 0.45)
     }
 
     /// 导出替换前备份：把恢复点另存一份，原存储不动。
     private func checkpointRow(showsDivider: Bool) -> some View {
-        Button {
+        let available = model.checkpointPayload() != nil
+        return Button {
             exportCheckpoint()
         } label: {
             SettingsMenuRow(title: "导出替换前备份",
@@ -364,6 +382,9 @@ struct SettingsView: View {
         }
         .frame(minHeight: 44)
         .buttonStyle(.plain)
+        // 和上一行同口径：没有恢复点就置灰，别一行灰一行亮。
+        .disabled(!available)
+        .opacity(available ? 1 : 0.45)
     }
 
     /// 导出替换前备份（恢复点的副本，原存储不改动）。
@@ -420,11 +441,22 @@ struct SettingsView: View {
                         let next = !model.data.notifyEnabled
                         Task {
                             let ok = await model.setNotifyEnabled(next)
-                            model.showToast(ok ? (next ? "已开启每日催收提醒" : "已关闭每日催收提醒") : "保存失败：通知开关未落盘，请重试")
+                            guard ok else {
+                                model.showToast("保存失败：通知开关未落盘，请重试")
+                                return
+                            }
+                            let systemDenied = await Notifications.center.authorizationStatus() == .denied
+                            if next && systemDenied {
+                                model.showToast("已开启，但系统通知权限是关闭的，暂时收不到提醒")
+                            } else {
+                                model.showToast(next ? "已开启每日催收提醒" : "已关闭每日催收提醒")
+                            }
                         }
                     } label: {
                         SettingsMenuRow(title: "逾期催收每日提醒",
-                                       subtitle: "每天 09:00 · 只报条数与最长天数，不含金额",
+                                       subtitle: notifyBlocked
+                                           ? "系统通知权限已关闭，提醒发不出去。去 iOS「设置 › 探记 › 通知」打开"
+                                           : "每天 09:00 · 只报条数与最长天数，不含金额",
                                        showsDivider: false,
                                        leading: {
                                            SettingsMenuIcon(systemName: "bell",
@@ -432,7 +464,11 @@ struct SettingsView: View {
                                                             ink: Theme.blue)
                                        },
                                        trailing: {
-                                           SettingsTagBadge(text: model.data.notifyEnabled ? "已开启" : "已关闭")
+                                           if notifyBlocked {
+                                               SettingsTagBadge(text: "未生效", warning: true)
+                                           } else {
+                                               SettingsTagBadge(text: model.data.notifyEnabled ? "已开启" : "已关闭")
+                                           }
                                        })
                     }
                     .frame(minHeight: 44)
@@ -440,6 +476,13 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    /// 开关开着、但系统通知权限被拒：提醒发不出去。
+    private var notifyBlocked: Bool { model.data.notifyEnabled && notificationDenied }
+
+    private func refreshNotificationStatus() {
+        Task { notificationDenied = await Notifications.center.authorizationStatus() == .denied }
     }
 
     /// 尾款催收阈值：只允许 7 / 15 / 30 / 45 四档（与 Web 版一致）。
@@ -883,14 +926,17 @@ struct SettingsChevron: View {
 /// 菜单行右侧的状态标签（对应 Web 版 .tag-badge）。
 struct SettingsTagBadge: View {
     let text: String
+    /// 警示色：开关开着、但实际上没生效的时候用。
+    var warning = false
 
     var body: some View {
         Text(text)
             .font(Theme.body(9.5, weight: .heavy))
-            .foregroundStyle(Theme.blue)
+            .foregroundStyle(warning ? Theme.orange : Theme.blue)
             .padding(.horizontal, 7)
             .padding(.vertical, 4)
-            .background(Theme.blueSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(warning ? Theme.orangeSoft : Theme.blueSoft,
+                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 }
 
@@ -907,8 +953,9 @@ struct AccountAvatar: View {
                     .resizable()
                     .scaledToFill()
             } else {
+                // 首字大小跟着头像走（约四成），换尺寸时不用再单独配字号。
                 Text(String(account.name.prefix(1)))
-                    .font(Theme.body(size > 30 ? 14 : 17, weight: .bold))
+                    .font(Theme.body(size * 0.4, weight: .bold))
                     .foregroundStyle(swatch.ink)
             }
         }

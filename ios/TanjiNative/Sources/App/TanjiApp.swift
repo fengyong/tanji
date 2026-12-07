@@ -34,6 +34,9 @@ struct TanjiApp: App {
                     }
                     #endif
                     await model.restoreAmountPrivacy()
+                    if DebugSelfCheck.forceNotifyDenied {
+                        Notifications.center = DebugDeniedNotificationCenter()
+                    }
                     await model.syncNotifications()
                 }
         }
