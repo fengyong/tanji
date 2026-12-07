@@ -32,11 +32,12 @@ struct TanjiApp: App {
                     if DebugSelfCheck.openOrderForm {
                         model.debugOpenOrderForm = true
                     }
-                    #endif
-                    await model.restoreAmountPrivacy()
+                    // 要赶在下面的 syncNotifications 之前换掉通知中心。
                     if DebugSelfCheck.forceNotifyDenied {
                         Notifications.center = DebugDeniedNotificationCenter()
                     }
+                    #endif
+                    await model.restoreAmountPrivacy()
                     await model.syncNotifications()
                 }
         }
