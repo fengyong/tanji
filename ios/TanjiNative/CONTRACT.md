@@ -160,6 +160,8 @@ Format.dowOf(dayString) -> "一"…"日"
 Format.relativeDayLabel(day, baseDay:) -> "2026-11-28 周五 · 今天"
 Format.dayOffset(days) / Format.localOffset(days, hourMinute:)
 Format.round2(value)
+Format.phoneNumbers(in:) -> [String]       // 联系方式里像电话的片段（5–20 位数字；带 * 的打码号码不算）
+Format.dialURL(for:) -> URL?               // "tel:" + 去掉分隔符的号码
 ```
 
 ## 4. 状态中枢（`Sources/App/AppModel.swift`）
@@ -170,7 +172,8 @@ Format.round2(value)
 model.data            // 当前数据空间的 AppData（只读）
 model.mode            // DataSpace
 model.ready / model.busy
-model.status          // 存储异常横幅文案（nil = 正常）
+model.status          // 存储状态文案（nil = 正常；保存过程中会短暂是「正在保存…」）
+model.storageAlert    // 要一直挂横幅的异常文案（nil = 正常；「正在保存…」不算）
 model.privacyHidden   // 金额隐私（只能经 Face ID 切换）
 model.accountFilter: Int?   // 全局账号筛选（nil = 全部）
 model.orderQuery / model.orderChip / model.payBucket / model.statsPeriod
@@ -185,21 +188,25 @@ model.account(_:) / model.order(_:) / model.payments(of:)
 model.providerList
 
 await model.load()
-await model.save()
+await model.save() -> Bool            // 是否落盘成功
 await model.replaceData(AppData, keepNotifyEnabled:) -> Bool
 await model.restoreFromCheckpoint() -> Bool
 model.checkpointPayload() -> AppData?
-await model.switchMode(DataSpace)
-await model.upsertAccount(Account) / deleteAccount(Int) / assignUnassigned(to: Int)
-await model.saveOrder(Order) / deleteOrder(Int) / nextOrderId()
-await model.advance(order, field: .shot/.submitted/.short/.long)
-await model.toggleReceipt(orderId:, kind: "定金"/"尾款")
-await model.addPayment(Payment) / deletePayment(Payment)
-await model.setRemind(orderId:, days: 1/3/7) / clearRemind(orderId:)
-await model.addRemindEntry(orderId:, note:)
-await model.setExpectPayAt(orderId:, value:) / setReviewResult(orderId:, value:) / setPublishedAt(orderId:, value:)
-await model.setOrderAccount(orderId:, accountId:)
-await model.changeThreshold(±1) / setNotifyEnabled(Bool) / rememberProvider(String)
+await model.switchMode(DataSpace) -> Bool
+await model.upsertAccount(Account) / deleteAccount(Int) -> Bool
+await model.assignOrders(ids: Set<Int>, to: Int) -> Bool     // 把勾选的订单改挂到账号
+await model.assignUnassigned(to: Int)  // 全部未指定的一把改挂（现在没有调用方，改挂走 assignOrders）
+model.nextAccountId() / nextOrderId()
+await model.saveOrder(Order) / deleteOrder(Int) -> Bool
+await model.advance(order, field: .shot/.submitted/.short/.long) -> Bool
+await model.toggleReceipt(orderId:, kind: "定金"/"尾款") -> Bool
+await model.addPayment(Payment) / deletePayment(Payment) -> Bool
+await model.setRemind(orderId:, days: 1/3/7) / clearRemind(orderId:) -> Bool
+await model.addRemindEntry(orderId:, note:) -> Bool
+await model.setExpectPayAt(orderId:, value:) / setReviewResult(orderId:, value:) / setPublishedAt(orderId:, value:) -> Bool
+await model.setOrderAccount(orderId:, accountId:) -> Bool
+await model.changeThreshold(±1) / setNotifyEnabled(Bool) -> Bool
+await model.rememberProvider(String)
 await model.toggleAmountPrivacy()      // Face ID 校验后切换
 try await model.setMedalRules(MedalRules)   // 先校验再落库，改完历史日期立即按新门槛重判
 model.showToast("文案")
@@ -208,6 +215,12 @@ model.showToast("文案")
 nav.registerToastHost(UUID) / nav.unregisterToastHost(UUID)
 nav.activeToastHostID: UUID?        // 当前该显示提示条的宿主（栈顶）
 ```
+
+**写接口统一返回 `Bool`（是否落盘成功）**：落盘失败时返回 `false`，内存里的改动保留，
+横幅（`model.storageAlert`）会说明原因。调用方**只在返回 `true` 时弹「已保存 / 已删除」这类成功提示**。
+
+**`advance` 的连击保护**：同一张单在 `AppModel.advanceDebounce`（默认 0.8 秒）内再次推进直接返回 `false`。
+「下一步」按钮是原地替换的，不挡的话快速双击会连跳两步。
 
 **`NavigationState`（`nav`）**：标签页选择与提示条宿主栈单独一个 `ObservableObject`，
 经 `.environmentObject(nav)` 注入。切 Tab、登记/注销宿主只让订阅它的视图失效，
@@ -223,16 +236,26 @@ nav.selectedTab          // 当前标签页（AppTab：home/trip/orders/pay/stat
 
 ## 4.1 测试约定
 
-- UI 测试启动参数带 `-tanji-reset`：把数据重置成 Demo 种子。
-  UI 测试会推进订单状态、打卡，不重置的话后一个用例的起点会被前一个改掉。
+- UI 测试启动参数（都只在 Debug 构建生效，见 `Sources/App/DebugSelfCheck.swift`）：
+  - `-tanji-reset`：把数据重置成 Demo 种子。UI 测试会推进订单状态、打卡，
+    不重置的话后一个用例的起点会被前一个改掉。
+  - `-tanji-privacy-hidden` / `-tanji-privacy-visible`：强制金额隐藏 / 可见。
+    隐藏状态跨启动保留，上一个用例留下的会影响下一个；要「金额可见」开头的用例带上后者。两个都给时以隐藏为准。
+  - `-tanji-notify-denied`：把通知中心换成「系统权限已被拒」的假实现（XCUITest 没法重置通知权限）。
+  - `-tanji-tab N` / `-tanji-settings` / `-tanji-form`：启动后直接落到某个 Tab / 打开设置 / 弹出新建预约表单。
+  - `-tanji-export` / `-tanji-toast` / `-tanji-toast-clear`：导出三份备份 / 立刻弹一条提示条（后者不着色，核对玻璃用）。
 - 定位元素**优先用 `accessibilityIdentifier`**：`order.row.<id>`、`export.json` 等。
   当前可用的标识：
-  `order.row.<id>`、`export.<kind>`、`account.add`、`account.row.<id>`、
-  `account.field.name` / `account.field.phone` / `account.field.douyin`、
+  `order.row.<id>`、`order.field.store` / `order.field.price`、`order.save`、`export.<kind>`、
+  `account.add`、`account.row.<id>`、`account.field.name` / `account.field.phone` / `account.field.douyin`、
   `account.level.Lv.5` / `account.level.Lv.6` / `account.level.Lv.7`、`account.save`、
-  `medal.busyOrders` / `medal.salesAmount` / `medal.hotOrders` / `medal.aceAmount`、`medal.save`。
+  `medal.busyOrders` / `medal.salesAmount` / `medal.hotOrders` / `medal.aceAmount`、`medal.save`、
+  `payment.amount` / `payment.save` / `payment.privacyNotice`、`remind.save`、
+  `privacy.toggle`（顶栏金额眼睛）、`storage.alert`（存储异常横幅）、
+  `keyboard.done`（数字键盘上方的「完成」浮钮）、`avatar.crop.confirm`。
 - `.plain` 按钮的可访问性标签是「标题 + 副标题」的拼接串，
   只能用 `label CONTAINS` 匹配，**不能等值匹配**。
+  （订单行的行内推进按钮例外：标签固定写成「标记提审：商家名」这种格式。）
 - 首页首屏卡片有三种形态（下一站 / 今天的店都拍完了 / 今天没有安排），
   取决于当天数据状态，断言要接受任一分支。
 - `UITests/TanjiLayoutProbe.swift` 是**人工版面核对工具**：只截图、不断言，
@@ -281,6 +304,9 @@ MiniStat(value:label:valueColor:)
 PrimaryButton(title:systemImage:tint:action:) / GhostButton(...)
 IconButton(systemName:active:accessibility:action:)
 SegmentedTabs(items:selection:)
+PrivacyToggleButton()                   // 顶栏的金额眼睛开关（图标与无障碍标签统一在这里）
+storageAlertBar()                       // 存储异常横幅：根视图和每个 sheet 内容都要挂
+keyboardDoneOverlay(focused:)           // 数字键盘上方的「完成」浮钮，挂在页面的 PageScroll 上
 RowItem(title:subtitle:titleColor:leading:trailing:)
 AccountBadge(account:compact:)
 EmptyState(title:subtitle:)
@@ -292,6 +318,11 @@ CompactOrderRow(order:account:work:pay:price:masked:leading:footnote:showAccount
 
 配色：`Theme.paper / card / ink / sub / line / brand / brandInk / green / orange / red / blue / purple`，
 `Theme.display(_:)` 是衬线标题字体，`Theme.body(_:weight:)` 是正文。
+
+**键盘上方的「完成」不要用 `ToolbarItem(placement: .keyboard)`**（2026-12-07 在 iOS 27.2 模拟器实测）：
+它只在 `NavigationStack` 里的输入框上渲染，而订单 / 收款 / 账号这几个表单弹层没有导航栈；
+把弹层包进 `NavigationStack` 会让弹层撑成全屏高度。输入框底层也不是 `UITextField`，挂不了 UIKit 附件栏。
+统一用 `keyboardDoneOverlay(focused:)`，表单里用 `@FocusState` 判断数字输入框是否聚焦。
 
 ## 5.1 提示条宿主（`Sources/Design/ToastHost.swift`）
 
@@ -356,6 +387,7 @@ AmountPrivacy.isHidden / setHidden(_:) / authenticate(reason:) async throws
 // 图片
 ImageTools.image(fromDataURL:) -> UIImage?
 ImageTools.avatarDataURL(from: UIImage) -> String?    // 正方裁剪 128px，≤200KB
+ImageTools.croppedSquare(_:zoom:offset:viewport:) -> UIImage   // 按头像裁剪页的缩放 / 偏移取正方形
 ImageTools.doorThumbDataURL(from: UIImage) -> String? // ≤12KB
 
 // 定位串
@@ -403,9 +435,15 @@ struct AccountFormView: View {
     var onSaved: (() -> Void)?
 }
 
-// 批量把未指定账号的订单改挂到某个账号
+// 批量改挂：逐单勾选未指定账号的订单（默认全选），再选目标账号
 struct AssignAccountView: View {
     var onSaved: (() -> Void)?
+}
+
+// 头像裁剪页（选完图先弹它，确认后才写进账号）
+struct AvatarCropView: View {
+    let image: UIImage
+    let onConfirm: (UIImage) -> Void
 }
 
 // 系统原生文件选择器（导入用），默认定位到「探记」文件夹
