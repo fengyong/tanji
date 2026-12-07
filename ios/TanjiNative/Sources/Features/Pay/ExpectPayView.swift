@@ -155,7 +155,8 @@ struct ExpectPayView: View {
             return
         }
         Task {
-            await model.setExpectPayAt(orderId: order.id, value: value)
+            // 没存住就不提示成功、也不关弹层（横幅会说明原因）。
+            guard await model.setExpectPayAt(orderId: order.id, value: value) else { return }
             model.showToast("已记下预计 \(Format.fmtD(value)) 到账")
             dismiss()
             onSaved?()
@@ -164,7 +165,7 @@ struct ExpectPayView: View {
 
     private func clear() {
         Task {
-            await model.setExpectPayAt(orderId: order.id, value: nil)
+            guard await model.setExpectPayAt(orderId: order.id, value: nil) else { return }
             model.showToast("已清除预计到账日")
             dismiss()
             onSaved?()

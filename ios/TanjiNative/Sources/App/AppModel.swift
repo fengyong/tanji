@@ -376,6 +376,10 @@ final class AppModel: ObservableObject {
 
     // MARK: - 订单
 
+    // 约定:下面每个写接口都返回「是否落盘成功」。内存里的数据是先改的,落盘可能失败
+    // (磁盘满、库读不出来等);失败时页面顶部会挂存储异常横幅,调用方**不得**再弹
+    // 「已保存 / 已删除 / 已标记」这类成功提示——那会让人以为数据存住了。
+
     func nextOrderId() -> Int {
         (data.orders.map(\.id).max() ?? 0) + 1
     }
@@ -390,10 +394,12 @@ final class AppModel: ObservableObject {
         return await save()
     }
 
-    func deleteOrder(_ id: Int) async {
+    /// 删除订单及其收款流水。返回是否落盘成功；失败时调用方不得提示「已删除」。
+    @discardableResult
+    func deleteOrder(_ id: Int) async -> Bool {
         data.orders.removeAll { $0.id == id }
         data.payments.removeAll { $0.oid == id }
-        await save()
+        return await save()
     }
 
     /// 行内推进：到店打卡 / 提审 / 副片发出 / 正片发出。
@@ -430,10 +436,12 @@ final class AppModel: ObservableObject {
     }
 
     /// 收/退定金与尾款：写流水并同步已收状态字段。
-    func toggleReceipt(orderId: Int, kind: String) async {
-        guard let order = self.order(orderId) else { return }
+    /// 返回是否落盘成功（没找到订单、或没有可补记的金额时什么都没做，也返回 false）。
+    @discardableResult
+    func toggleReceipt(orderId: Int, kind: String) async -> Bool {
+        guard let order = self.order(orderId) else { return false }
         let received = Logic.hasReceipt(order, kind: kind, payments: data.payments)
-        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return }
+        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return false }
         if received {
             data.payments.removeAll { $0.oid == orderId && $0.kind == kind }
             switch kind {
@@ -442,7 +450,7 @@ final class AppModel: ObservableObject {
             }
         } else {
             let amount = kind == "定金" ? Logic.unDep(order, payments: data.payments) : Logic.unFin(order, payments: data.payments)
-            guard amount > 0 else { return }
+            guard amount > 0 else { return false }
             let stamp = Logic.nowString()
             data.payments.append(Payment(oid: orderId,
                                          kind: kind,
@@ -452,7 +460,7 @@ final class AppModel: ObservableObject {
                                          note: nil))
         }
         syncReceiptMarkers(orderId: orderId)
-        await save()
+        return await save()
     }
 
     /// 记一笔收款（金额可与订单默认不同）。
@@ -467,10 +475,11 @@ final class AppModel: ObservableObject {
         return await save()
     }
 
-    func deletePayment(_ payment: Payment) async {
+    @discardableResult
+    func deletePayment(_ payment: Payment) async -> Bool {
         data.payments.removeAll { $0.id == payment.id }
         syncReceiptMarkers(orderId: payment.oid)
-        await save()
+        return await save()
     }
 
     private func syncReceiptMarkers(orderId: Int) {
@@ -485,52 +494,59 @@ final class AppModel: ObservableObject {
     }
 
     /// 催收备忘：设几天后再提醒。
-    func setRemind(orderId: Int, days: Int) async {
-        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return }
+    @discardableResult
+    func setRemind(orderId: Int, days: Int) async -> Bool {
+        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return false }
         data.orders[index].remindAt = Format.localOffset(days, hourMinute: "09:00")
-        await save()
+        return await save()
     }
 
-    func clearRemind(orderId: Int) async {
-        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return }
+    @discardableResult
+    func clearRemind(orderId: Int) async -> Bool {
+        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return false }
         data.orders[index].remindAt = nil
-        await save()
+        return await save()
     }
 
     /// 记一次催收跟进。
-    func addRemindEntry(orderId: Int, note: String) async {
-        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return }
+    @discardableResult
+    func addRemindEntry(orderId: Int, note: String) async -> Bool {
+        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return false }
         var entries = data.orders[index].remindEntries
         entries.append(RemindEntry(at: Logic.nowString(), note: note))
         data.orders[index].remindLog = Array(entries.suffix(50))
-        await save()
+        return await save()
     }
 
     /// 平台单预计到账日。
-    func setExpectPayAt(orderId: Int, value: String?) async {
-        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return }
+    @discardableResult
+    func setExpectPayAt(orderId: Int, value: String?) async -> Bool {
+        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return false }
         data.orders[index].expectPayAt = value
-        await save()
+        return await save()
     }
 
     /// 送审结果 / 发布时间。
-    func setReviewResult(orderId: Int, value: String) async {
-        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return }
+    @discardableResult
+    func setReviewResult(orderId: Int, value: String) async -> Bool {
+        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return false }
         data.orders[index].reviewResult = value
-        await save()
+        return await save()
     }
 
-    func setPublishedAt(orderId: Int, value: String?) async {
-        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return }
+    @discardableResult
+    func setPublishedAt(orderId: Int, value: String?) async -> Bool {
+        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return false }
         data.orders[index].publishedAt = value
-        await save()
+        return await save()
     }
 
     /// 改挂单个订单的账号。
-    func setOrderAccount(orderId: Int, accountId: Int?) async {
-        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return }
+    @discardableResult
+    func setOrderAccount(orderId: Int, accountId: Int?) async -> Bool {
+        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return false }
         data.orders[index].accountId = accountId
-        await save()
+        return await save()
     }
 
     // MARK: - 设置

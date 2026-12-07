@@ -126,7 +126,8 @@ struct OrderDetailView: View {
                 Button("取消", role: .cancel) {}
                 Button("删除", role: .destructive) {
                     Task {
-                        await model.deleteOrder(current.id)
+                        // 没存住就不提示「已删除」、也不关弹层：横幅会说明原因，留在这里可以导出备份或重试。
+                        guard await model.deleteOrder(current.id) else { return }
                         model.showToast("已删除订单")
                         dismiss()
                     }
@@ -412,29 +413,33 @@ struct OrderDetailView: View {
         Task {
             switch key {
             case "shotAt":
-                await model.advance(order, field: .shot)
-                model.showToast("已标记拍摄")
+                if await model.advance(order, field: .shot) {
+                    model.showToast("已标记拍摄")
+                }
             case "submittedAt":
                 guard !(order.shotAt ?? "").isEmpty else {
                     model.showToast("请先完成「拍摄」再标记「提审」")
                     return
                 }
-                await model.advance(order, field: .submitted)
-                model.showToast("已标记提审")
+                if await model.advance(order, field: .submitted) {
+                    model.showToast("已标记提审")
+                }
             case "shortAt":
                 guard !(order.submittedAt ?? "").isEmpty else {
                     model.showToast("请先完成「提审」再标记「副片发出」")
                     return
                 }
-                await model.advance(order, field: .short)
-                model.showToast("副片已发出")
+                if await model.advance(order, field: .short) {
+                    model.showToast("副片已发出")
+                }
             case "longAt":
                 guard !(order.submittedAt ?? "").isEmpty else {
                     model.showToast("请先完成「提审」再标记「正片发出」")
                     return
                 }
-                await model.advance(order, field: .long)
-                model.showToast("正片已发出")
+                if await model.advance(order, field: .long) {
+                    model.showToast("正片已发出")
+                }
             case "publishedAt":
                 guard !(order.submittedAt ?? "").isEmpty else {
                     model.showToast("请先完成「提审」再标记「发布」")
@@ -444,8 +449,9 @@ struct OrderDetailView: View {
                     model.showToast("正片/副片出齐后才能标记发布")
                     return
                 }
-                await model.setPublishedAt(orderId: order.id, value: Logic.nowString())
-                model.showToast("已标记发布")
+                if await model.setPublishedAt(orderId: order.id, value: Logic.nowString()) {
+                    model.showToast("已标记发布")
+                }
             default:
                 break
             }
@@ -515,8 +521,9 @@ struct OrderDetailView: View {
 
     private func setReview(_ value: String) {
         Task {
-            await model.setReviewResult(orderId: current.id, value: value)
-            model.showToast(value == "pass" ? "已标记合格" : "已标记不合格")
+            if await model.setReviewResult(orderId: current.id, value: value) {
+                model.showToast(value == "pass" ? "已标记合格" : "已标记不合格")
+            }
             changed()
         }
     }
@@ -598,8 +605,9 @@ struct OrderDetailView: View {
                 alertState = .undoReceipt(kind)
             } else {
                 Task {
-                    await model.toggleReceipt(orderId: current.id, kind: kind)
-                    model.showToast("已补记\(kind)")
+                    if await model.toggleReceipt(orderId: current.id, kind: kind) {
+                        model.showToast("已补记\(kind)")
+                    }
                     changed()
                 }
             }
@@ -618,8 +626,9 @@ struct OrderDetailView: View {
 
     private func undoReceipt(_ kind: String) {
         Task {
-            await model.toggleReceipt(orderId: current.id, kind: kind)
-            model.showToast("已撤销\(kind)记录")
+            if await model.toggleReceipt(orderId: current.id, kind: kind) {
+                model.showToast("已撤销\(kind)记录")
+            }
             changed()
         }
     }
@@ -685,8 +694,9 @@ struct OrderDetailView: View {
                     ForEach([1, 3, 7], id: \.self) { days in
                         GhostButton(title: "\(days) 天后", tint: Theme.ink) {
                             Task {
-                                await model.setRemind(orderId: current.id, days: days)
-                                model.showToast("已设 \(days) 天后提醒")
+                                if await model.setRemind(orderId: current.id, days: days) {
+                                    model.showToast("已设 \(days) 天后提醒")
+                                }
                                 changed()
                             }
                         }
@@ -699,8 +709,9 @@ struct OrderDetailView: View {
                             .foregroundStyle(Theme.sub)
                         Button("清除") {
                             Task {
-                                await model.clearRemind(orderId: current.id)
-                                model.showToast("已清除提醒")
+                                if await model.clearRemind(orderId: current.id) {
+                                    model.showToast("已清除提醒")
+                                }
                                 changed()
                             }
                         }
@@ -738,8 +749,9 @@ struct OrderDetailView: View {
                 if current.expectPayAt != nil {
                     GhostButton(title: "清除", tint: Theme.sub) {
                         Task {
-                            await model.setExpectPayAt(orderId: current.id, value: nil)
-                            model.showToast("已清除预计到账日")
+                            if await model.setExpectPayAt(orderId: current.id, value: nil) {
+                                model.showToast("已清除预计到账日")
+                            }
                             changed()
                         }
                     }

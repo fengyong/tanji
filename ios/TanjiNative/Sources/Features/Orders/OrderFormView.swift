@@ -221,8 +221,9 @@ struct OrderFormView: View {
                 Button("取消", role: .cancel) {}
                 Button("撤销记录", role: .destructive) {
                     Task {
-                        await model.toggleReceipt(orderId: id, kind: kind)
-                        model.showToast("已撤销\(kind)记录")
+                        if await model.toggleReceipt(orderId: id, kind: kind) {
+                            model.showToast("已撤销\(kind)记录")
+                        }
                     }
                 }
             case .discardChanges:
@@ -500,8 +501,9 @@ struct OrderFormView: View {
                     return
                 }
                 Task {
-                    await model.toggleReceipt(orderId: order.id, kind: kind)
-                    model.showToast("已补记\(kind)")
+                    if await model.toggleReceipt(orderId: order.id, kind: kind) {
+                        model.showToast("已补记\(kind)")
+                    }
                 }
             }
         } label: {

@@ -154,7 +154,11 @@ struct RemindLogView: View {
 
         saving = true
         Task {
-            await model.addRemindEntry(orderId: order.id, note: trimmed)
+            guard await model.addRemindEntry(orderId: order.id, note: trimmed) else {
+                // 没存住：不提示「已记录」，留在本页（横幅会说明原因），按钮恢复可点。
+                saving = false
+                return
+            }
             model.showToast(capped
                             ? "已记录 · 最早一条已被挤出，只保留最近 50 次 · \(trimmed)"
                             : "已记录第 \(seq + 1) 次催收 · \(trimmed)")

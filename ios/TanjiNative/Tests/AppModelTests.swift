@@ -217,4 +217,43 @@ final class AppModelTests: XCTestCase {
         XCTAssertNotNil(model.order(1)?.submittedAt)
         XCTAssertNotNil(model.order(1)?.shortAt)
     }
+
+    /// 落盘失败时每个写接口都要返回 false（界面据此不弹成功提示），并把原因挂到横幅上。
+    @MainActor
+    func testWritesReportFailureWhenDiskSaveFails() async throws {
+        let previous = AppModel.advanceDebounce
+        AppModel.advanceDebounce = 0
+        defer { AppModel.advanceDebounce = previous }
+        let store = makeStore()
+        let data = AppData(orders: [SampleOrder.make(id: 1), SampleOrder.make(id: 2)], accounts: [])
+        try store.persist(Snapshot(content: SnapshotContent(data: data), revision: 1,
+                                   savedAt: Format.isoString(), mode: DataSpace.work.rawValue), mode: .work)
+        let model = await loadedModel(store)
+        let db = try SQLiteDatabase(path: store.databaseURL.path)
+        try db.execute("""
+        CREATE TRIGGER fail_work_delete BEFORE DELETE ON orders
+        WHEN OLD.mode='work' BEGIN SELECT RAISE(ABORT, 'forced save failure'); END
+        """)
+
+        let order = try XCTUnwrap(model.order(1))
+        var results: [(String, Bool)] = []
+        results.append(("advance", await model.advance(order, field: .short)))
+        results.append(("setPublishedAt", await model.setPublishedAt(orderId: 1, value: Logic.nowString())))
+        results.append(("setReviewResult", await model.setReviewResult(orderId: 1, value: "pass")))
+        results.append(("setRemind", await model.setRemind(orderId: 1, days: 3)))
+        results.append(("clearRemind", await model.clearRemind(orderId: 1)))
+        results.append(("toggleReceipt", await model.toggleReceipt(orderId: 1, kind: "定金")))
+        results.append(("addRemindEntry", await model.addRemindEntry(orderId: 1, note: "催了一次")))
+        results.append(("deleteOrder", await model.deleteOrder(2)))
+
+        for (name, saved) in results {
+            XCTAssertFalse(saved, "落盘失败时 \(name) 应返回 false")
+        }
+        XCTAssertNotNil(model.storageAlert, "落盘失败要把原因挂到横幅上")
+
+        try db.execute("DROP TRIGGER fail_work_delete")
+        let retried = await model.addRemindEntry(orderId: 1, note: "又催了一次")
+        XCTAssertTrue(retried, "故障排除后应恢复为成功")
+        XCTAssertNil(model.storageAlert, "保存成功后横幅应消失")
+    }
 }

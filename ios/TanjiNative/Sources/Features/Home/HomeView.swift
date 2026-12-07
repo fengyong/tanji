@@ -500,8 +500,9 @@ struct HomeView: View {
     /// 到店打卡。
     private func punch(_ order: Order) {
         Task {
-            await model.advance(order, field: .shot)
-            model.showToast("已记录实际拍摄时间 ✓")
+            if await model.advance(order, field: .shot) {
+                model.showToast("已记录实际拍摄时间 ✓")
+            }
         }
     }
 
@@ -510,17 +511,21 @@ struct HomeView: View {
         Task {
             switch step {
             case .submitted:
-                await model.advance(order, field: .submitted)
-                model.showToast("已标记提审")
+                if await model.advance(order, field: .submitted) {
+                    model.showToast("已标记提审")
+                }
             case .short:
-                await model.advance(order, field: .short)
-                model.showToast("副片已发出")
+                if await model.advance(order, field: .short) {
+                    model.showToast("副片已发出")
+                }
             case .long:
-                await model.advance(order, field: .long)
-                model.showToast("正片已发出")
+                if await model.advance(order, field: .long) {
+                    model.showToast("正片已发出")
+                }
             case .published:
-                await model.setPublishedAt(orderId: order.id, value: Logic.nowString())
-                model.showToast("已标记发布")
+                if await model.setPublishedAt(orderId: order.id, value: Logic.nowString()) {
+                    model.showToast("已标记发布")
+                }
             }
         }
     }
