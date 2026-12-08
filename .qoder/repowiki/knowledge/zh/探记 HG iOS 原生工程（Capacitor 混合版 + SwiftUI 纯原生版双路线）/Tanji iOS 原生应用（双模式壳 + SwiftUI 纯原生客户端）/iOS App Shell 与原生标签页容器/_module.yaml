@@ -1,0 +1,29 @@
+schema_version: 1
+module_path: ios_native_app/app_shell
+title: iOS App Shell 与原生标签页容器
+scope:
+    - ios/App/
+source_files: []
+depends_on: []
+related_to:
+    - path: web_frontend/pwa_shell
+      reason: app_shell 通过 UITabBar/Capacitor JSBridge 桥接 Web 端的 pwa_shell（www/）：路由切换、badge 同步、遮罩状态与窗口事件均落在 pwa_shell 的 www/js 入口。
+    - path: test_suite
+      reason: tests/ 包含基于 Capacitor/iOS 壳的用例（native-shell.js 等），在真实 App Shell 容器上运行以验证 Tab/bar/badge 等原生桥接行为。
+kk_module_id: 6343935f-4a9c-4e01-9794-4b55adc955e7
+kk_cards:
+    architecture_design:
+        id: f80caf83-41fb-4967-9867-2efb7644293a
+        title: iOS App Shell 与原生标签页容器
+    coding_conventions:
+        id: b1e02950-73e5-49d2-b440-aa8791314d3a
+        title: iOS App Shell 与原生标签页容器
+    overview:
+        id: 828870bd-d313-4db2-92a7-6ffcd1eb31a0
+        title: iOS App Shell 与原生标签页容器
+    tech_stack:
+        id: cad28b6d-e396-4a8e-bdb9-ebf6416de995
+        title: iOS App Shell 与原生标签页容器
+    unique_setup_and_commands:
+        id: cd9f2c5a-cb21-4282-9a3c-9e968eacf164
+        title: iOS App Shell 与原生标签页容器

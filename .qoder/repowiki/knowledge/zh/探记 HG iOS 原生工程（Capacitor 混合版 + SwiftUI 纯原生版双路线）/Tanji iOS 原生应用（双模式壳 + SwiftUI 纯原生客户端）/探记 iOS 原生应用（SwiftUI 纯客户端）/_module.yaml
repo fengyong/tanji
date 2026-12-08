@@ -1,0 +1,32 @@
+schema_version: 1
+module_path: ios_native_app/tanji_native
+title: 探记 iOS 原生应用（SwiftUI 纯客户端）
+scope:
+    - ios/TanjiNative/
+source_files: []
+depends_on: []
+related_to:
+    - path: ios_native_app/app_shell
+      reason: iOS 壳 app_shell（Capacitor）与 TanjiNative（SwiftUI）在同一工程 ios/ 下双路线并存：前者为混合壳容器，后者为纯原生实现，二者共享同一份业务界面与启动配置。
+    - path: web_frontend/app_views
+      reason: app_views 的六个业务页面（Home/Orders/Pay/Stats/Trip/Settings）与 TanjiNative 中对应的 Orders/Payment/Account 数据模型、统计与备份功能构成同源业务功能的 Web vs 纯原生两实现。
+    - path: build_and_release_tooling
+      reason: 构建脚本（scripts/xcodegen / scripts/archive）直接面向 TanjiNative Xcode 工程（ios/TanjiNative/）执行生成、Archive、IPA 导出与 TestFlight 上传，是纯原生版本的目标产物。
+kk_module_id: 0e2ebc6c-6fac-4257-a14d-7b15c73ac923
+kk_ordinal: 1
+kk_cards:
+    architecture_design:
+        id: 06c8b4d7-4405-4bea-8652-2daafdeb626a
+        title: 探记 iOS 原生应用（SwiftUI 纯客户端）
+    coding_conventions:
+        id: d1bf8962-5d4d-40b9-9843-bb0e3ac94416
+        title: 探记 iOS 原生应用（SwiftUI 纯客户端）
+    overview:
+        id: eefda7fc-5173-4ac3-a1a3-534e1c14fb49
+        title: 探记 iOS 原生应用（SwiftUI 纯客户端）
+    tech_stack:
+        id: a65b0c0e-6521-4cfb-ab82-588f84aba01f
+        title: 探记 iOS 原生应用（SwiftUI 纯客户端）
+    unique_setup_and_commands:
+        id: 2d690327-1e8e-4cb2-811f-63725b9ce479
+        title: 探记 iOS 原生应用（SwiftUI 纯客户端）

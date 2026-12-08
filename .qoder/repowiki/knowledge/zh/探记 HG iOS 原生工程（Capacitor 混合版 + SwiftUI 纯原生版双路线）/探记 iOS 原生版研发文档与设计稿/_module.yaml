@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: docs
+title: 探记 iOS 原生版研发文档与设计稿
+scope:
+    - docs/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: e4c1aa54-afd5-4028-b093-45b27008182d
+kk_ordinal: 4
+kk_cards:
+    architecture_design:
+        id: f5fe512d-6a04-4182-bba8-a9eb7e3a282c
+        title: 探记 iOS 原生版研发文档与设计稿
+    coding_conventions:
+        id: 6a75ff7e-599e-4700-98c7-869ba0fc9b44
+        title: 探记 iOS 原生版研发文档与设计稿
+    overview:
+        id: ce89c7f2-e6d7-47e7-9a52-3cad80bedf32
+        title: 探记 iOS 原生版研发文档与设计稿
+    tech_stack:
+        id: 3b57d3a2-3c7b-45d2-96e3-7bd53d9e7084
+        title: 探记 iOS 原生版研发文档与设计稿
+    unique_setup_and_commands:
+        id: 6b57dab8-e8fd-4a67-87e7-3b9612d61959
+        title: 探记 iOS 原生版研发文档与设计稿

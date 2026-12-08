@@ -1,0 +1,27 @@
+schema_version: 1
+module_path: build_and_release_tooling
+title: iOS 构建、签名与 TestFlight 发布工具链
+scope:
+    - scripts/
+    - testflight/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: bbe8a12e-3c5f-4bdf-a281-214bbe89407d
+kk_ordinal: 2
+kk_cards:
+    architecture_design:
+        id: 5afe40ad-67f9-4fee-8f54-4012a8bc0317
+        title: iOS 构建、签名与 TestFlight 发布工具链
+    coding_conventions:
+        id: 079719f3-6ae8-4d74-b2c2-f83d7a9fb9e3
+        title: iOS 构建、签名与 TestFlight 发布工具链
+    overview:
+        id: 4d0de0db-91ca-4923-946e-733e6e6eb008
+        title: iOS 构建、签名与 TestFlight 发布工具链
+    tech_stack:
+        id: d262e6b7-6d4f-4163-b51f-54c9e0bf3083
+        title: iOS 构建、签名与 TestFlight 发布工具链
+    unique_setup_and_commands:
+        id: 46d91fc9-ea1e-41c6-9ca5-c54cca00169a
+        title: iOS 构建、签名与 TestFlight 发布工具链

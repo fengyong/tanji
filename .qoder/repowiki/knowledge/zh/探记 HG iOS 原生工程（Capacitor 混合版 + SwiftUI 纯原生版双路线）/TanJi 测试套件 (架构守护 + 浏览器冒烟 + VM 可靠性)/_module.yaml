@@ -1,0 +1,26 @@
+schema_version: 1
+module_path: test_suite
+title: TanJi 测试套件 (架构守护 + 浏览器冒烟 + VM 可靠性)
+scope:
+    - tests/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: f311dc8b-554e-4227-b0f9-fde708fc46ba
+kk_ordinal: 3
+kk_cards:
+    architecture_design:
+        id: 075a0f6a-f199-455d-a8e3-d81f1b22deda
+        title: TanJi 测试套件 (架构守护 + 浏览器冒烟 + VM 可靠性)
+    coding_conventions:
+        id: e5997050-7ae4-46b8-868c-dc929d370234
+        title: TanJi 测试套件 (架构守护 + 浏览器冒烟 + VM 可靠性)
+    overview:
+        id: f93ea000-38a8-4c10-9366-88a310e61fe5
+        title: TanJi 测试套件 (架构守护 + 浏览器冒烟 + VM 可靠性)
+    tech_stack:
+        id: 82666535-3f6b-4a41-8f82-3d1324ac6f29
+        title: TanJi 测试套件 (架构守护 + 浏览器冒烟 + VM 可靠性)
+    unique_setup_and_commands:
+        id: dae7d8f2-3ffa-4fb8-8938-63b10277240f
+        title: TanJi 测试套件 (架构守护 + 浏览器冒烟 + VM 可靠性)

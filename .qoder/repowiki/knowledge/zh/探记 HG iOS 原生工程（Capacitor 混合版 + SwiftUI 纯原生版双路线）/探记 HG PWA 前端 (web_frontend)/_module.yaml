@@ -1,0 +1,24 @@
+schema_version: 1
+module_path: web_frontend
+title: 探记 HG PWA 前端 (web_frontend)
+scope:
+    - src/
+    - www/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: c244489c-6d15-4af6-b8ce-96f34ab85fc1
+kk_ordinal: 1
+kk_cards:
+    architecture_design:
+        id: 376e1d6b-1c69-4a25-970c-e0f03dc90492
+        title: 探记 HG PWA 前端 (web_frontend)
+    coding_conventions:
+        id: 7e36d9f8-83a1-4198-a17e-773547a73ebd
+        title: 探记 HG PWA 前端 (web_frontend)
+    overview:
+        id: 1e6c8f02-8ee9-49a4-a000-f75b1b31e48b
+        title: 探记 HG PWA 前端 (web_frontend)
+    tech_stack:
+        id: f84b9e26-e3d4-4ef9-9656-6e677bfb9be8
+        title: 探记 HG PWA 前端 (web_frontend)

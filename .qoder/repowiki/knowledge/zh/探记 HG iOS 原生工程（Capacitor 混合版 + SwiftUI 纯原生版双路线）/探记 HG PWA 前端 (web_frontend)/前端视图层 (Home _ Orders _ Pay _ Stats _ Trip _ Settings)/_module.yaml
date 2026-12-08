@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: web_frontend/app_views
+title: 前端视图层 (Home / Orders / Pay / Stats / Trip / Settings)
+scope:
+    - src/app/views/
+source_files: []
+depends_on: []
+related_to:
+    - path: test_suite
+      reason: tests/ 中的浏览器冒烟与逻辑用例针对 app_views 暴露的 Home/Orders/Pay/Stats/Trip/Settings DOM 渲染函数与全局 state 做断言（如订单页面交互、地理/金额逻辑）。
+kk_module_id: 6b5aed58-2d87-4471-a9c1-fb424f44ba78
+kk_ordinal: 2
+kk_cards:
+    architecture_design:
+        id: 0bfab771-1936-4925-9d68-8c9f1267a198
+        title: 前端视图层 (Home / Orders / Pay / Stats / Trip / Settings)
+    coding_conventions:
+        id: 2390d3f1-5398-4c3d-9e42-ff57f4626ffb
+        title: 前端视图层 (Home / Orders / Pay / Stats / Trip / Settings)
+    overview:
+        id: 16cd3266-e590-4e43-915f-fa321845beb2
+        title: 前端视图层 (Home / Orders / Pay / Stats / Trip / Settings)
+    tech_stack:
+        id: 96d007b3-b014-48dc-82f1-90bc2a801129
+        title: 前端视图层 (Home / Orders / Pay / Stats / Trip / Settings)

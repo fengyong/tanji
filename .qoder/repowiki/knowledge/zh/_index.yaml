@@ -1,0 +1,139 @@
+# 知识卡导出索引文件
+schema_version: 1
+locale: zh-CN
+commit: a33614efa0125a2eea8735850901fea560fe0a89
+branch: tanji-native-ios
+exported_at: "2026-12-08T10:32:12Z"
+modules:
+    build_and_release_tooling:
+        dir_name: iOS 构建、签名与 TestFlight 发布工具链
+        title: iOS 构建、签名与 TestFlight 发布工具链
+        scope:
+            - scripts/
+            - testflight/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    docs:
+        dir_name: 探记 iOS 原生版研发文档与设计稿
+        title: 探记 iOS 原生版研发文档与设计稿
+        scope:
+            - docs/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    ios_native_app:
+        dir_name: Tanji iOS 原生应用（双模式壳 + SwiftUI 纯原生客户端）
+        title: Tanji iOS 原生应用（双模式壳 + SwiftUI 纯原生客户端）
+        scope:
+            - ios/
+        source_files: []
+        children:
+            - ios_native_app/app_shell
+            - ios_native_app/tanji_native
+        depends_on: []
+        related_to: []
+    ios_native_app/app_shell:
+        dir_name: iOS App Shell 与原生标签页容器
+        title: iOS App Shell 与原生标签页容器
+        scope:
+            - ios/App/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: web_frontend/pwa_shell
+              reason: app_shell 通过 UITabBar/Capacitor JSBridge 桥接 Web 端的 pwa_shell（www/）：路由切换、badge 同步、遮罩状态与窗口事件均落在 pwa_shell 的 www/js 入口。
+            - path: test_suite
+              reason: tests/ 包含基于 Capacitor/iOS 壳的用例（native-shell.js 等），在真实 App Shell 容器上运行以验证 Tab/bar/badge 等原生桥接行为。
+    ios_native_app/tanji_native:
+        dir_name: 探记 iOS 原生应用（SwiftUI 纯客户端）
+        title: 探记 iOS 原生应用（SwiftUI 纯客户端）
+        scope:
+            - ios/TanjiNative/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: ios_native_app/app_shell
+              reason: iOS 壳 app_shell（Capacitor）与 TanjiNative（SwiftUI）在同一工程 ios/ 下双路线并存：前者为混合壳容器，后者为纯原生实现，二者共享同一份业务界面与启动配置。
+            - path: web_frontend/app_views
+              reason: app_views 的六个业务页面（Home/Orders/Pay/Stats/Trip/Settings）与 TanjiNative 中对应的 Orders/Payment/Account 数据模型、统计与备份功能构成同源业务功能的 Web vs 纯原生两实现。
+            - path: build_and_release_tooling
+              reason: 构建脚本（scripts/xcodegen / scripts/archive）直接面向 TanjiNative Xcode 工程（ios/TanjiNative/）执行生成、Archive、IPA 导出与 TestFlight 上传，是纯原生版本的目标产物。
+    root:
+        dir_name: 探记 HG iOS 原生工程（Capacitor 混合版 + SwiftUI 纯原生版双路线）
+        title: 探记 HG iOS 原生工程（Capacitor 混合版 + SwiftUI 纯原生版双路线）
+        scope:
+            - README.md
+            - DEVIATIONS.md
+            - .gitignore
+            - package.json
+            - package-lock.json
+            - capacitor.config.json
+        source_files: []
+        children:
+            - build_and_release_tooling
+            - docs
+            - ios_native_app
+            - test_suite
+            - web_frontend
+        depends_on: []
+        related_to: []
+    test_suite:
+        dir_name: TanJi 测试套件 (架构守护 + 浏览器冒烟 + VM 可靠性)
+        title: TanJi 测试套件 (架构守护 + 浏览器冒烟 + VM 可靠性)
+        scope:
+            - tests/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    web_frontend:
+        dir_name: 探记 HG PWA 前端 (web_frontend)
+        title: 探记 HG PWA 前端 (web_frontend)
+        scope:
+            - src/
+            - www/
+        source_files: []
+        children:
+            - web_frontend/app_main
+            - web_frontend/app_views
+            - web_frontend/pwa_shell
+        depends_on: []
+        related_to: []
+    web_frontend/app_main:
+        dir_name: 应用组合根与主启动引导
+        title: 应用组合根与主启动引导
+        scope:
+            - src/cap-plugins.js
+            - src/app/main.js
+            - src/app/ui.js
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: docs
+              reason: docs/ 内存放的研发笔记、原型 HTML 与部署手册正是 src/app/main.js 组合根所承载的应用组装与生命周期职责的说明文档来源。
+    web_frontend/app_views:
+        dir_name: 前端视图层 (Home _ Orders _ Pay _ Stats _ Trip _ Settings)
+        title: 前端视图层 (Home / Orders / Pay / Stats / Trip / Settings)
+        scope:
+            - src/app/views/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: test_suite
+              reason: tests/ 中的浏览器冒烟与逻辑用例针对 app_views 暴露的 Home/Orders/Pay/Stats/Trip/Settings DOM 渲染函数与全局 state 做断言（如订单页面交互、地理/金额逻辑）。
+    web_frontend/pwa_shell:
+        dir_name: 探记 HG PWA 前端壳应用
+        title: 探记 HG PWA 前端壳应用
+        scope:
+            - www/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []

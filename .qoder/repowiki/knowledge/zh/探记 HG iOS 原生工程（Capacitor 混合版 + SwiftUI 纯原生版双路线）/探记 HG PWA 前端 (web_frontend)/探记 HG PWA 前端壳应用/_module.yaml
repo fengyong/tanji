@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: web_frontend/pwa_shell
+title: 探记 HG PWA 前端壳应用
+scope:
+    - www/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: c64c4c82-8484-4b65-8b9d-5e5342bbae76
+kk_cards:
+    architecture_design:
+        id: 07ac2c1b-1235-4910-8aa3-3f7786f1dc1e
+        title: 探记 HG PWA 前端壳应用
+    coding_conventions:
+        id: 3b5cc50f-e04a-4766-ba9c-b3f348352774
+        title: 探记 HG PWA 前端壳应用
+    overview:
+        id: 8d69a016-0b6d-4213-8146-291287f855f0
+        title: 探记 HG PWA 前端壳应用
+    tech_stack:
+        id: 98992411-4824-4ee5-891c-47e71ddef7d6
+        title: 探记 HG PWA 前端壳应用
+    unique_setup_and_commands:
+        id: 3bea1020-0476-4f96-8d99-5712e50acc67
+        title: 探记 HG PWA 前端壳应用

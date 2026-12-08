@@ -1,0 +1,55 @@
+schema_version: 1
+module_path: root
+title: 探记 HG iOS 原生工程（Capacitor 混合版 + SwiftUI 纯原生版双路线）
+scope:
+    - README.md
+    - DEVIATIONS.md
+    - .gitignore
+    - package.json
+    - package-lock.json
+    - capacitor.config.json
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: 51f19ef1-4a3f-477f-9ff2-4568755bba4e
+kk_cards:
+    architecture_design:
+        id: cb42c9ce-6fad-47fe-9954-278760c366fd
+        title: 探记 HG iOS 原生工程（Capacitor 混合版 + SwiftUI 纯原生版双路线）
+    coding_conventions:
+        id: 1797a338-7cae-4828-88af-5ca0c6e1fb59
+        title: 探记 HG iOS 原生工程（Capacitor 混合版 + SwiftUI 纯原生版双路线）
+    overview:
+        id: 4a7b74bc-6bfe-408f-bdf8-4268b0e8d2f1
+        title: 探记 HG iOS 原生工程（Capacitor 混合版 + SwiftUI 纯原生版双路线）
+    tech_stack:
+        id: 930791de-751f-4bff-b841-11d76f4907fe
+        title: 探记 HG iOS 原生工程（Capacitor 混合版 + SwiftUI 纯原生版双路线）
+    unique_setup_and_commands:
+        id: ed115663-1b05-4773-95f6-5a912a0481dd
+        title: 探记 HG iOS 原生工程（Capacitor 混合版 + SwiftUI 纯原生版双路线）
+    build_system:
+        id: dc9d379a-1238-41fd-98d6-90f8729c4db9
+        title: 双路线构建与 TestFlight 发布体系（xcodegen + esbuild + xcodebuild）
+    configuration_system:
+        id: 09a02e93-bcc9-47a9-857f-0e8c95b31cbc
+        title: 配置系统：Capacitor + xcodegen + JSON 锁文件的分层配置体系
+    dependency_management:
+        id: 6f76d366-4fd4-441b-8b7b-5063f91ad2b3
+        title: npm + Capacitor/SPM 多语言依赖声明与版本锁定
+    error_handling:
+        id: 0b80f4d4-7e4c-4842-87be-ed1658c74e8d
+        title: 探记 iOS 原生工程错误处理（Swift LocalizedError + JS 校验抛错 + Toast 展示）
+    frontend_style:
+        id: 3f27f708-0e35-4215-b287-ef19f0855417
+        title: iOS 原生与 PWA 双前端风格体系（SwiftUI Theme + CSS Design Tokens）
+    logging_system:
+        id: ebefa67e-765f-435a-ab83-69fc60625cdf
+        title: 日志系统：原生端 print/DEBUG 条件编译与前端 console.warn/console.error（无统一框架）
+kk_repo_cards:
+    - build_system
+    - configuration_system
+    - dependency_management
+    - error_handling
+    - frontend_style
+    - logging_system

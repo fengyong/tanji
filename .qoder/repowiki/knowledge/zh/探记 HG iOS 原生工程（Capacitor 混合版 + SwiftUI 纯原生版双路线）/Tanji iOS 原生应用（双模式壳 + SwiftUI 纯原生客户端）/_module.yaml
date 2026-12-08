@@ -1,0 +1,25 @@
+schema_version: 1
+module_path: ios_native_app
+title: Tanji iOS 原生应用（双模式壳 + SwiftUI 纯原生客户端）
+scope:
+    - ios/
+source_files: []
+depends_on: []
+related_to: []
+kk_module_id: e41e2c68-d16c-4607-b930-9ac0a296ea6c
+kk_cards:
+    architecture_design:
+        id: 8e6e6596-9f80-4e96-a5fd-d3cd9f409b4d
+        title: Tanji iOS 原生应用（双模式壳 + SwiftUI 纯原生客户端）
+    coding_conventions:
+        id: 8b68b09d-00a3-4c08-b46b-7384dcefca07
+        title: Tanji iOS 原生应用（双模式壳 + SwiftUI 纯原生客户端）
+    overview:
+        id: b8db8591-28f2-4569-838c-4662fc5643c0
+        title: Tanji iOS 原生应用（双模式壳 + SwiftUI 纯原生客户端）
+    tech_stack:
+        id: 8f297786-d37a-4178-8e2d-0a6d9bda7015
+        title: Tanji iOS 原生应用（双模式壳 + SwiftUI 纯原生客户端）
+    unique_setup_and_commands:
+        id: 343f1a4e-2caa-4004-9b22-675a21a0f9b3
+        title: Tanji iOS 原生应用（双模式壳 + SwiftUI 纯原生客户端）

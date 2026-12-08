@@ -1,0 +1,30 @@
+schema_version: 1
+module_path: web_frontend/app_main
+title: 应用组合根与主启动引导
+scope:
+    - src/cap-plugins.js
+    - src/app/main.js
+    - src/app/ui.js
+source_files: []
+depends_on: []
+related_to:
+    - path: docs
+      reason: docs/ 内存放的研发笔记、原型 HTML 与部署手册正是 src/app/main.js 组合根所承载的应用组装与生命周期职责的说明文档来源。
+kk_module_id: 92599063-2794-4916-af53-fc3d4c1f76e9
+kk_ordinal: 1
+kk_cards:
+    architecture_design:
+        id: 4c803fbc-15bf-46cc-babe-fb685d67a085
+        title: 应用组合根与主启动引导
+    coding_conventions:
+        id: eb9c3415-b148-43de-9ef3-c4a5071cfd50
+        title: 应用组合根与主启动引导
+    overview:
+        id: 29ce6082-913b-4d33-bf44-543e852ec743
+        title: 应用组合根与主启动引导
+    tech_stack:
+        id: d3e7f74d-fc1d-4779-aa51-102f6a46933e
+        title: 应用组合根与主启动引导
+    unique_setup_and_commands:
+        id: 1f809f86-fd2d-453c-a717-0655000bf2f8
+        title: 应用组合根与主启动引导
