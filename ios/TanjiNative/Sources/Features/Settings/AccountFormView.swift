@@ -36,6 +36,10 @@ struct AccountFormView: View {
     /// 选完图先弹裁剪页，确认后才写进 `avatar`。
     @State private var cropCandidate: CropCandidate?
     @State private var saving = false
+    /// 新建账号首次提交时分配的 id：写盘失败后内存里已经有这个账号，重试必须沿用同一个 id。
+    @State private var pendingCreatedId: Int?
+    /// 新建账号首次提交时的创建时间：重试沿用，避免同一账号被记成另一个时间。
+    @State private var pendingCreatedAt: String?
     /// 手机号输入框是否正在编辑：电话键盘没有回车键，靠键盘上方的「完成」浮钮收起。
     @FocusState private var phoneFocused: Bool
 
@@ -399,13 +403,26 @@ struct AccountFormView: View {
             return
         }
         errorText = nil
-        let target = Account(id: account?.id ?? model.nextAccountId(),
+        let createdId: Int
+        let createdAt: String
+        if let account {
+            createdId = account.id
+            createdAt = account.createdAt ?? Logic.nowString()
+        } else {
+            if pendingCreatedId == nil {
+                pendingCreatedId = model.nextAccountId()
+                pendingCreatedAt = Logic.nowString()
+            }
+            createdId = pendingCreatedId ?? model.nextAccountId()
+            createdAt = pendingCreatedAt ?? Logic.nowString()
+        }
+        let target = Account(id: createdId,
                              name: trimmedName,
                              phone: phone.trimmingCharacters(in: .whitespacesAndNewlines),
                              douyin: douyin.trimmingCharacters(in: .whitespacesAndNewlines),
                              color: colorIndex % AccountPalette.swatches.count,
                              avatar: avatar,
-                             createdAt: account?.createdAt ?? Logic.nowString(),
+                             createdAt: createdAt,
                              level: level.rawValue)
         saving = true
         Task {

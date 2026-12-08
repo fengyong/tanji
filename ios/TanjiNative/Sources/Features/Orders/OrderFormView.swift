@@ -38,6 +38,9 @@ struct OrderFormView: View {
     @State private var formAlert: FormAlert?
     /// 正在落盘：提交按钮点了之后到弹层关掉之前，不再接受第二次点击。
     @State private var saving = false
+    /// 新建订单首次提交时分配的 id：写盘失败后内存里已经有这张单，重试必须沿用同一个 id，
+    /// 否则每点一次重试就多一张单。
+    @State private var pendingCreatedId: Int?
     /// 正在编辑的金额输入框：数字键盘没有回车键，靠键盘上方的「完成」浮钮收起。
     @FocusState private var moneyField: MoneyField?
 
@@ -682,7 +685,8 @@ struct OrderFormView: View {
                 }
                 saved = await model.saveOrder(updated)
             } else {
-                let created = Order(id: model.nextOrderId(),
+                if pendingCreatedId == nil { pendingCreatedId = model.nextOrderId() }
+                let created = Order(id: pendingCreatedId ?? model.nextOrderId(),
                                     store: trimmedStore,
                                     cat: cat,
                                     contact: contact.trimmingCharacters(in: .whitespacesAndNewlines),
