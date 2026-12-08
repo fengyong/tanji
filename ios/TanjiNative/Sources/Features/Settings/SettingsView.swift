@@ -582,6 +582,11 @@ struct SettingsView: View {
         .onChange(of: model.mode) { _ in
             fillMedalRulesIfNeeded()
         }
+        // 导入 / 恢复 / 清空会把门槛换成另一套值：输入框必须跟着换成新值，
+        // 否则页面显示的还是旧门槛，看起来像「恢复没生效」。
+        .onChange(of: model.medalRules) { _, _ in
+            refillMedalRules()
+        }
     }
 
     private func medalRow(emoji: String,
@@ -619,6 +624,11 @@ struct SettingsView: View {
     private func fillMedalRulesIfNeeded() {
         guard filledMedalMode != model.mode else { return }
         filledMedalMode = model.mode
+        refillMedalRules()
+    }
+
+    /// 用模型里的当前门槛重填四个输入框。
+    private func refillMedalRules() {
         medalError = nil
         let rules = model.medalRules
         medalBusyOrders = String(rules.busyOrders)
