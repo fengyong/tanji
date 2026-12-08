@@ -19,6 +19,8 @@ struct OrderDetailView: View {
     @State private var alertState: DetailAlert?
     /// 待清除的里程碑（单独存一份：alert 的按钮动作执行时 alertState 可能已被置空）。
     @State private var pendingClear: MilestoneClear?
+    /// 清除没落盘时留下的原始订单：用于「放弃」把内存里的清除撤回去。
+    @State private var unsavedClearOriginal: Order?
 
     /// 始终从模型取最新数据（详情内部自行刷新）。
     private var current: Order { model.order(order.id) ?? order }
@@ -29,6 +31,8 @@ struct OrderDetailView: View {
         case clearMilestone(MilestoneClear)
         /// 撤销收款会删掉该类全部流水、无法恢复，先确认。参数是「定金」/「尾款」。
         case undoReceipt(String)
+        /// 清除里程碑没落盘：内存已清、磁盘未清，给出「重试 / 放弃」。
+        case retryClear
     }
 
     private var alertBinding: Binding<Bool> {
@@ -40,6 +44,7 @@ struct OrderDetailView: View {
         case .deleteOrder: return "删除订单"
         case .clearMilestone(let target): return "清除「\(target.label)」？"
         case .undoReceipt(let kind): return "撤销\(kind)记录？"
+        case .retryClear: return "清除没有保存成功"
         case nil: return ""
         }
     }
@@ -59,6 +64,8 @@ struct OrderDetailView: View {
             return message
         case .undoReceipt(let kind):
             return "会删除「\(current.store)」的全部\(kind)收款流水，这笔钱回到「待收」，无法恢复。记错金额的话，撤销后重新收款。"
+        case .retryClear:
+            return "标记只在这台设备的当前页面清掉了，还没有存进本机数据。重试会重新保存；放弃会把标记恢复成原来的时间。"
         case nil:
             return ""
         }
@@ -136,6 +143,15 @@ struct OrderDetailView: View {
                 Button("取消", role: .cancel) {}
                 Button("撤销", role: .destructive) {
                     undoReceipt(kind)
+                }
+            case .retryClear:
+                Button("放弃", role: .cancel) {
+                    if let original = unsavedClearOriginal {
+                        Task { await revertUnsavedClear(original) }
+                    }
+                }
+                Button("重试", role: .none) {
+                    Task { await retryUnsavedClear() }
                 }
             default:
                 Button("取消", role: .cancel) {}
@@ -409,7 +425,8 @@ struct OrderDetailView: View {
 
     /// 执行清除：清掉目标节点与所有下游节点。
     private func clearMilestone(_ target: MilestoneClear) async {
-        var updated = current
+        let original = current
+        var updated = original
         for key in [target.key] + target.downstream {
             switch key {
             case "shotAt":
@@ -423,8 +440,33 @@ struct OrderDetailView: View {
             default: break
             }
         }
-        await model.saveOrder(updated)
+        guard await model.saveOrder(updated) else {
+            // 内存已清、磁盘未清：不能提示成功。留一份原始订单，让用户选重试还是放弃。
+            unsavedClearOriginal = original
+            alertState = .retryClear
+            changed()
+            return
+        }
+        unsavedClearOriginal = nil
         model.showToast("已清除，可重新标记")
+        changed()
+    }
+
+    /// 清除没落盘后重试：内存里已经是清除后的状态，只需要重新落盘。
+    private func retryUnsavedClear() async {
+        guard await model.save() else {
+            alertState = .retryClear
+            return
+        }
+        unsavedClearOriginal = nil
+        model.showToast("已清除，可重新标记")
+        changed()
+    }
+
+    /// 放弃没落盘的清除：把内存恢复成磁盘上的原始标记。
+    private func revertUnsavedClear(_ original: Order) async {
+        unsavedClearOriginal = nil
+        _ = await model.saveOrder(original)
         changed()
     }
 
