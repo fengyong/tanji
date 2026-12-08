@@ -54,6 +54,9 @@ struct OrderFormView: View {
     @State private var initialFingerprint = ""
 
     private var isEditing: Bool { order != nil }
+    private var currentOrder: Order? {
+        order.map { model.order($0.id) ?? $0 }
+    }
 
     init(order: Order?, presetAppt: String? = nil, onSaved: (() -> Void)? = nil) {
         self.order = order
@@ -187,6 +190,7 @@ struct OrderFormView: View {
                         }
                         OrderFormRow(label: "备注", alignTop: true) {
                             TextField("拍摄要点、机位、交付要求…", text: $note, axis: .vertical)
+                                .accessibilityIdentifier("order.field.note")
                                 .lineLimit(2...5)
                                 .multilineTextAlignment(.leading)
                         }
@@ -460,7 +464,7 @@ struct OrderFormView: View {
 
     /// 已有收款记录或隐私模式下，总价与定金不可改（与 Web 编辑表单同口径；新建单不受限制）。
     private var moneyLocked: Bool {
-        guard let order else { return false }
+        guard let order = currentOrder else { return false }
         return model.privacyHidden || Logic.hasAnyReceipt(order, payments: model.payments)
     }
 
@@ -468,7 +472,7 @@ struct OrderFormView: View {
         if isEditing && model.privacyHidden {
             return "隐私模式已隐藏金额：总价与定金暂不可查看、不可修改，关掉隐私模式后再编辑。"
         }
-        if isEditing && order.map({ Logic.hasAnyReceipt($0, payments: model.payments) }) == true {
+        if isEditing && currentOrder.map({ Logic.hasAnyReceipt($0, payments: model.payments) }) == true {
             return "已有收款记录或已收标记，不能修改总价和定金；请先撤销错误收款再改。"
         }
         return "金额最多两位小数，定金不能超过总价；支持 0 元无定金。"
@@ -479,7 +483,7 @@ struct OrderFormView: View {
     private var receiptSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             sectionTitle("收款记录 · 可撤销 / 补记")
-            if let order {
+            if let order = currentOrder {
                 let deposits = Logic.unDep(order, payments: model.payments)
                 let finals = Logic.unFin(order, payments: model.payments)
                 HStack(spacing: 9) {
@@ -497,11 +501,11 @@ struct OrderFormView: View {
 
     /// 撤销某笔收款前二次确认（与 Web 版 confirm 同口径）。
     private func receiptButton(kind: String, due: Double) -> some View {
-        let received = order.map { Logic.hasReceipt($0, kind: kind, payments: model.payments) } ?? false
+        let received = currentOrder.map { Logic.hasReceipt($0, kind: kind, payments: model.payments) } ?? false
         let title = received ? "撤销\(kind)记录" : "补记\(kind)已收"
         let tint: Color = received ? Theme.sub : (kind == "定金" ? Theme.blue : Theme.green)
         return Button {
-            guard let order else { return }
+            guard let order = currentOrder else { return }
             if received {
                 formAlert = .revokeReceipt(id: order.id, kind: kind)
             } else {
@@ -607,10 +611,10 @@ struct OrderFormView: View {
         }
 
         let priceSource = (isEditing && model.privacyHidden)
-            ? OrderFormView.plainNumber(order?.price ?? 0)
+            ? OrderFormView.plainNumber(currentOrder?.price ?? 0)
             : priceText
         let depositSource = (isEditing && model.privacyHidden)
-            ? OrderFormView.plainNumber(order?.deposit ?? 0)
+            ? OrderFormView.plainNumber(currentOrder?.deposit ?? 0)
             : depositText
         let priceCents = OrderFormView.parseMoney(priceSource)
         let depositCents = OrderFormView.parseMoney(depositSource, blankZero: true)
@@ -637,7 +641,7 @@ struct OrderFormView: View {
             return
         }
 
-        let existing = order
+        let existing = currentOrder
         if let existing, Logic.hasAnyReceipt(existing, payments: model.payments) {
             let samePrice = OrderFormView.parseMoney(OrderFormView.plainNumber(existing.price)) == priceCents
             let sameDeposit = OrderFormView.parseMoney(OrderFormView.plainNumber(existing.deposit)) == depositCents

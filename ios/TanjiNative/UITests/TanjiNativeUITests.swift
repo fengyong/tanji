@@ -31,6 +31,96 @@ final class TanjiNativeUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    /// 滚到元素可点为止：只用系统滑动，不用坐标拖拽（弹层里拖拽会触发下滑关闭，卡住测试）。
+    private func scrollTo(_ element: XCUIElement, upward: Bool = true) {
+        XCTAssertTrue(element.waitForExistence(timeout: 6), "元素应存在：\(element)")
+        for _ in 0..<8 {
+            if element.isHittable { return }
+            if upward { app.swipeUp() } else { app.swipeDown() }
+        }
+        XCTAssertTrue(element.isHittable)
+    }
+
+    /// 点到「当前这一层」里可点的那个按钮：详情页和它上面的表单都可能有同名的收款按钮，
+    /// 被弹层盖住的那个点不到，只有点得动的才是当前层。
+    private func tapHittable(_ text: String, upward: Bool = true) {
+        let query = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text))
+        for _ in 0..<8 {
+            if let hit = query.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+                hit.tap()
+                return
+            }
+            if upward { app.swipeUp() } else { app.swipeDown() }
+        }
+        XCTFail("找不到可点的「\(text)」")
+    }
+
+    /// 撤销尾款后改备注保存，再重启：已撤销的收款不能被表单里的旧快照写回来。
+    func testRevokedReceiptStaysRevokedAfterEditingFromDetail() {
+        revokeFinalThenEditNoteAndVerify(fromTrip: false)
+    }
+
+    /// 同一条路径从行程页进表单：两处入口共用一份保存逻辑，都要守住。
+    func testRevokedReceiptStaysRevokedAfterEditingFromTrip() {
+        revokeFinalThenEditNoteAndVerify(fromTrip: true)
+    }
+
+    private func revokeFinalThenEditNoteAndVerify(fromTrip: Bool) {
+        app.terminate()
+        app.launchArguments = ["-tanji-reset", "-tanji-privacy-visible"]
+        app.launch()
+        XCTAssertTrue(tabBarButton("行程").waitForExistence(timeout: 12))
+        if fromTrip {
+            tabBarButton("行程").tap()
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+            let appointment = calendar.date(byAdding: .day, value: -6, to: Date())!
+            if calendar.component(.month, from: appointment) != calendar.component(.month, from: Date()) {
+                app.buttons["上个月"].tap()
+            }
+            let day = calendar.component(.day, from: appointment)
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(day) 日，")).firstMatch.tap()
+            let edit = app.buttons["编辑 老门东火锅·旗舰店"].firstMatch
+            scrollTo(edit)
+            edit.tap()
+        } else {
+            openSettledDemoOrder()
+            app.buttons["编辑订单"].tap()
+        }
+        tapHittable("撤销尾款记录")
+        app.buttons["撤销记录"].tap()
+        XCTAssertTrue(button(containing: "补记尾款已收").waitForExistence(timeout: 6))
+        let note = app.textFields["order.field.note"]
+        scrollTo(note, upward: false)
+        note.tap()
+        note.typeText(" 撤销后修改")
+        let save = app.buttons["order.save"]
+        scrollTo(save)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 6))
+
+        app.terminate()
+        app.launchArguments = ["-tanji-privacy-visible"]
+        app.launch()
+        openSettledDemoOrder()
+        let collect = button(containing: "收尾款")
+        scrollTo(collect)
+        XCTAssertTrue(collect.label.contains("¥1,100"), "实际：\(collect.label)")
+        XCTAssertFalse(app.staticTexts["已结清"].exists)
+    }
+
+    private func openSettledDemoOrder() {
+        XCTAssertTrue(tabBarButton("订单").waitForExistence(timeout: 12))
+        tabBarButton("订单").tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 6))
+        search.tap()
+        search.typeText("老门东火锅\n")
+        let row = app.buttons["order.row.14"]
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        row.tap()
+    }
+
     func testLaunchShowsHome() {
         XCTAssertTrue(app.staticTexts["今日安排"].waitForExistence(timeout: 8), "首页应显示「今日安排」")
         // 首屏卡片有三种形态（下一站 / 今天的店都拍完了 / 今天没有安排），
