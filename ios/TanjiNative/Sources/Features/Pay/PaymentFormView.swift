@@ -23,7 +23,7 @@ struct PaymentFormView: View {
     @State private var method: String
     @State private var paidAt: Date
     @State private var note: String
-    @State private var errorText: String?
+    @StateObject private var submission = PaymentSubmission()
     /// 正在落盘：提交按钮点了之后到弹层关掉之前，不再接受第二次点击。
     /// 金额是在点击时算好的，连点两下会把同一笔钱记两遍。
     @State private var saving = false
@@ -40,7 +40,6 @@ struct PaymentFormView: View {
         _method = State(initialValue: order.settleVia == "douyin" ? "抖音商单" : "微信")
         _paidAt = State(initialValue: Date())
         _note = State(initialValue: "")
-        _errorText = State(initialValue: nil)
     }
 
     var body: some View {
@@ -98,9 +97,11 @@ struct PaymentFormView: View {
                                 .foregroundStyle(Theme.ink)
                         }
                     }
+                    .disabled(saving || submission.submittedPayment != nil)
                     .padding(.horizontal, 20)
 
                     methodSection
+                        .disabled(saving || submission.submittedPayment != nil)
                         .padding(.horizontal, 20)
 
                     Text("记一笔，不会自动转账；金额不能超过该单待收额。")
@@ -110,7 +111,7 @@ struct PaymentFormView: View {
                         .padding(.horizontal, 20)
                         .padding(.top, 11)
 
-                    if let errorText {
+                    if let errorText = submission.errorText {
                         Text(errorText)
                             .font(Theme.body(11.5))
                             .foregroundStyle(Theme.red)
@@ -219,8 +220,9 @@ struct PaymentFormView: View {
             : Logic.unFin(order, payments: model.payments)
     }
 
-    /// 输入框里的金额（非法时回落到待收额）。
+    /// 提交后始终显示原金额；未提交时取输入金额（非法时回落到待收额）。
     private var displayAmount: Double {
+        if let payment = submission.submittedPayment { return payment.amount }
         guard let cents = PaymentFormView.parseAmount(amountText), cents > 0 else { return dueAmount }
         return Double(cents) / 100
     }
@@ -239,7 +241,9 @@ struct PaymentFormView: View {
                 Text("金额已隐藏，暂时不能收款")
                     .font(Theme.body(12.5, weight: .bold))
                     .foregroundStyle(Theme.ink)
-                Text("验证后恢复显示金额，待收金额会自动填回，就能接着收款。")
+                Text(submission.submittedPayment == nil
+                     ? "验证后恢复显示金额，待收金额会自动填回，就能接着收款。"
+                     : "验证后恢复本次收款金额，可以重试保存，不会重复记账。")
                     .font(Theme.body(11))
                     .foregroundStyle(Theme.sub)
                     .fixedSize(horizontal: false, vertical: true)
@@ -271,48 +275,32 @@ struct PaymentFormView: View {
     // MARK: - 保存
 
     private func save() {
-        // 双击保护：金额是点击时算好的，连点两下会把同一笔钱记两遍。
-        guard !saving else { return }
-        guard let cents = PaymentFormView.parseAmount(amountText), cents > 0 else {
-            errorText = "金额必须是大于 0 的数字，最多两位小数"
-            return
-        }
-        let dueCents = Logic.moneyCents(dueAmount)
-        guard let dueCents, cents <= dueCents else {
-            errorText = "金额不能超过该单待收 \(Format.fmtMoney(dueAmount, masked: model.privacyHidden))"
-            return
-        }
-        let at = Format.localString(paidAt)
-        guard Logic.validDateTime(at) else {
-            errorText = "请填写有效的到账时间"
-            return
-        }
-
-        let amount = Double(cents) / 100
-        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        let payment = Payment(oid: order.id,
-                              kind: kind,
-                              amount: amount,
-                              at: at,
-                              method: method,
-                              note: trimmedNote.isEmpty ? nil : trimmedNote)
-
+        // 在创建 Task 前锁住按钮，成功关闭弹层前一直保持，避免连点和重复回调。
+        guard !saving, !model.privacyHidden else { return }
         saving = true
-        Task {
-            let saved = await model.addPayment(payment)
-            guard saved else {
+        amountFocused = false
+        Task { [amountText, paidAt, method, note] in
+            let saved = await submission.save(model: model, order: order, kind: kind,
+                                              amountText: amountText, paidAt: paidAt,
+                                              method: method, note: note)
+            guard saved, let payment = submission.submittedPayment else {
                 saving = false
-                errorText = "保存失败，收款仍保留在当前页面，请勿关闭并重试。"
                 return
             }
-            model.showToast("已收\(kind) \(Format.fmtMoney(amount, masked: model.privacyHidden)) · \(method)")
+            model.showToast("已收\(payment.kind) \(Format.fmtMoney(payment.amount, masked: model.privacyHidden)) · \(payment.method)")
             dismiss()
             onSaved?()
         }
     }
 
     private func fillAmountIfNeeded() {
-        guard amountText.isEmpty, !model.privacyHidden, dueAmount > 0 else { return }
+        guard !model.privacyHidden else { return }
+        // 写盘失败后待收额已经扣减，隐私解锁不能拿剩余待收额覆盖本次金额。
+        if let payment = submission.submittedPayment {
+            amountText = PaymentFormView.plainNumber(payment.amount)
+            return
+        }
+        guard amountText.isEmpty, dueAmount > 0 else { return }
         amountText = PaymentFormView.plainNumber(dueAmount)
     }
 
@@ -333,5 +321,48 @@ struct PaymentFormView: View {
         guard trimmed.range(of: #"^\d+(\.\d{1,2})?$"#, options: .regularExpression) != nil else { return nil }
         guard let value = Double(trimmed), value > 0 else { return nil }
         return Logic.moneyCents(value)
+    }
+}
+
+/// 只在本次收款表单内复用提交结果；重新打开表单可以合法记录下一笔。
+@MainActor
+final class PaymentSubmission: ObservableObject {
+    @Published private(set) var submittedPayment: Payment?
+    @Published private(set) var errorText: String?
+
+    func save(model: AppModel, order: Order, kind: String, amountText: String,
+              paidAt: Date, method: String, note: String) async -> Bool {
+        let saved: Bool
+        if submittedPayment != nil {
+            // 失败时内存已追加（全额收款后待收为 0），必须先重试，不能重新校验或追加。
+            saved = await model.save()
+        } else {
+            guard let cents = PaymentFormView.parseAmount(amountText), cents > 0 else {
+                errorText = "金额必须是大于 0 的数字，最多两位小数"
+                return false
+            }
+            let dueAmount = kind == "定金"
+                ? Logic.unDep(order, payments: model.payments)
+                : Logic.unFin(order, payments: model.payments)
+            guard let dueCents = Logic.moneyCents(dueAmount), cents <= dueCents else {
+                errorText = "金额不能超过该单待收 \(Format.fmtMoney(dueAmount, masked: model.privacyHidden))"
+                return false
+            }
+            let at = Format.localString(paidAt)
+            guard Logic.validDateTime(at) else {
+                errorText = "请填写有效的到账时间"
+                return false
+            }
+
+            let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            let payment = Payment(oid: order.id, kind: kind, amount: Double(cents) / 100,
+                                  at: at, method: method,
+                                  note: trimmedNote.isEmpty ? nil : trimmedNote)
+            // 在第一次 await 前保留已校验的整笔收款，不受隐私切换清空输入等变化影响。
+            submittedPayment = payment
+            saved = await model.addPayment(payment)
+        }
+        errorText = saved ? nil : "保存失败，收款仍保留在当前页面，请勿关闭并重试。"
+        return saved
     }
 }

@@ -125,6 +125,120 @@ final class AppModelTests: XCTestCase {
     }
 
     @MainActor
+    func testPaymentSubmissionValidatesBeforeFreezingFirstPayment() async throws {
+        let store = makeStore()
+        let order = SampleOrder.make(id: 1, price: 1000, deposit: 200)
+        try store.persist(Snapshot(content: SnapshotContent(data: AppData(orders: [order])), revision: 1,
+                                   savedAt: Format.isoString(), mode: "work"), mode: .work)
+        let model = await loadedModel(store)
+        let paidAt = Date()
+
+        for kind in ["定金", "尾款"] {
+            let submission = PaymentSubmission()
+            let tooMuch = kind == "定金" ? "200.01" : "800.01"
+            for amountText in ["", "0", "-1", "不是金额", "1.001", tooMuch] {
+                let saved = await submission.save(model: model, order: order, kind: kind,
+                                                  amountText: amountText, paidAt: paidAt,
+                                                  method: "微信", note: "")
+                XCTAssertFalse(saved)
+                XCTAssertNil(submission.submittedPayment, "校验失败不能冻结表单或占用首次提交")
+                XCTAssertNotNil(submission.errorText)
+                XCTAssertFalse(model.payments.contains { $0.kind == kind })
+            }
+
+            let saved = await submission.save(model: model, order: order, kind: kind,
+                                              amountText: " 100.25 ", paidAt: paidAt,
+                                              method: "支付宝", note: " \n ")
+            XCTAssertTrue(saved, "修正金额后应能继续首次提交")
+            XCTAssertNil(submission.errorText)
+            XCTAssertEqual(submission.submittedPayment,
+                           Payment(oid: 1, kind: kind, amount: 100.25,
+                                   at: Format.localString(paidAt), method: "支付宝", note: nil))
+        }
+        let reloaded = await loadedModel(makeStore())
+        XCTAssertEqual(reloaded.payments, model.payments)
+    }
+
+    @MainActor
+    func testPartialPaymentSubmissionRetriesAndNewFormCanRecordNextPayment() async throws {
+        let (model, payment) = try await assertPaymentSubmissionRetries(amount: 300)
+        let order = try XCTUnwrap(model.order(1))
+        let nextSubmission = PaymentSubmission()
+        XCTAssertNil(nextSubmission.submittedPayment)
+
+        // 新表单主动记录同金额、同方式，甚至同时间的一笔收款，不应被全局去重。
+        let saved = await nextSubmission.save(model: model, order: order, kind: payment.kind,
+                                              amountText: "300", paidAt: try XCTUnwrap(Format.parseLocal(payment.at)),
+                                              method: payment.method, note: payment.note ?? "")
+        XCTAssertTrue(saved)
+        XCTAssertEqual(model.payments, [payment, payment])
+        XCTAssertEqual(Logic.unFin(order, payments: model.payments), 400, accuracy: 0.001)
+        let reloaded = await loadedModel(makeStore())
+        XCTAssertEqual(reloaded.payments, [payment, payment], "第二笔主动收款也应正常落盘")
+    }
+
+    @MainActor
+    func testFullPaymentSubmissionRetriesEvenWhenCurrentDueIsZero() async throws {
+        _ = try await assertPaymentSubmissionRetries(amount: 1000)
+    }
+
+    @MainActor
+    private func assertPaymentSubmissionRetries(amount: Double) async throws -> (AppModel, Payment) {
+        let store = makeStore()
+        let order = SampleOrder.make(id: 1, price: 1000, deposit: 0)
+        try store.persist(Snapshot(content: SnapshotContent(data: AppData(orders: [order])), revision: 1,
+                                   savedAt: Format.isoString(), mode: "work"), mode: .work)
+        let model = await loadedModel(store)
+        let db = try SQLiteDatabase(path: store.databaseURL.path)
+        try db.execute("""
+        CREATE TRIGGER fail_payment_delete BEFORE DELETE ON orders
+        WHEN OLD.mode='work' BEGIN SELECT RAISE(ABORT, 'forced payment save failure'); END
+        """)
+        let submission = PaymentSubmission()
+        let paidAt = Date()
+        let payment = Payment(oid: 1, kind: "尾款", amount: amount,
+                              at: Format.localString(paidAt), method: "微信", note: "原收款备注")
+
+        for attempt in 0..<3 {
+            // 先原样重试，再模拟隐私切换清空绑定；同时改变其余输入，仍须保留首次提交。
+            let clearedInput = attempt == 2
+            let saved = await submission.save(model: model, order: order, kind: "尾款",
+                                              amountText: clearedInput ? "" : PaymentFormView.plainNumber(amount),
+                                              paidAt: clearedInput ? paidAt.addingTimeInterval(3600) : paidAt,
+                                              method: clearedInput ? "银行卡" : "微信",
+                                              note: clearedInput ? "改动后的备注" : " 原收款备注 ")
+            XCTAssertFalse(saved)
+            XCTAssertEqual(submission.submittedPayment, payment)
+            XCTAssertEqual(submission.errorText, "保存失败，收款仍保留在当前页面，请勿关闭并重试。",
+                           "重试必须走落盘，不能被已扣减的待收额或空输入拦截")
+            XCTAssertEqual(model.payments, [payment], "连续失败不能追加第二笔收款")
+            XCTAssertEqual(Logic.unFin(order, payments: model.payments), 1000 - amount, accuracy: 0.001)
+            XCTAssertNotNil(model.storageAlert)
+            let disk = try XCTUnwrap(store.loadSnapshot(mode: .work).snapshot)
+            XCTAssertTrue(disk.content.payments.isEmpty, "真实写盘失败后磁盘仍是原快照")
+        }
+
+        try db.execute("DROP TRIGGER fail_payment_delete")
+        let saved = await submission.save(model: model, order: order, kind: "尾款",
+                                          amountText: "2000", paidAt: paidAt.addingTimeInterval(3600),
+                                          method: "银行卡", note: "不能覆盖原提交")
+        XCTAssertTrue(saved)
+        XCTAssertEqual(submission.submittedPayment, payment)
+        XCTAssertEqual(model.payments, [payment])
+        XCTAssertNil(submission.errorText)
+        XCTAssertNil(model.storageAlert)
+        let disk = try XCTUnwrap(store.loadSnapshot(mode: .work).snapshot)
+        XCTAssertEqual(disk.content.payments, [payment])
+        let rows = try db.query("SELECT COUNT(*) AS c FROM payments WHERE mode='work'")
+        XCTAssertEqual(rows.first?["c"]?.intValue, 1)
+        let reloaded = await loadedModel(makeStore())
+        XCTAssertEqual(reloaded.payments, [payment], "恢复落盘后重新加载也只有原来的一笔")
+        XCTAssertEqual(Logic.unFin(try XCTUnwrap(reloaded.order(1)), payments: reloaded.payments),
+                       1000 - amount, accuracy: 0.001)
+        return (reloaded, payment)
+    }
+
+    @MainActor
     func testImportHonorsExplicitNotificationFlagAndOnlyPreservesWhenMissing() async {
         let model = await loadedModel(makeStore())
         XCTAssertTrue(model.data.notifyEnabled)
