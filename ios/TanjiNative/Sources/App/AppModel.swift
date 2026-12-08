@@ -463,6 +463,22 @@ final class AppModel: ObservableObject {
         return await save()
     }
 
+    /// 撤销某一期的全部收款痕迹（流水 + 旧的已收标记），不管这一期是否收齐。
+    /// 与 `toggleReceipt` 的撤销分支同口径，但部分收款也能撤：分两次收的尾款记错时用。
+    /// 返回是否落盘成功。
+    @discardableResult
+    func revokeReceipt(orderId: Int, kind: String) async -> Bool {
+        guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return false }
+        guard Logic.hasAnyReceiptOfKind(data.orders[index], kind: kind, payments: data.payments) else { return false }
+        data.payments.removeAll { $0.oid == orderId && ($0.kind == kind || $0.kind == (kind == "定金" ? "deposit" : "final")) }
+        switch kind {
+        case "定金": data.orders[index].depositPaidAt = nil
+        default: data.orders[index].finalPaidAt = nil
+        }
+        syncReceiptMarkers(orderId: orderId)
+        return await save()
+    }
+
     /// 记一笔收款（金额可与订单默认不同）。
     @discardableResult
     func addPayment(_ payment: Payment) async -> Bool {

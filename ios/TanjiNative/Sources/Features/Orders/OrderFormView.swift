@@ -238,7 +238,7 @@ struct OrderFormView: View {
                 Button("取消", role: .cancel) {}
                 Button("撤销记录", role: .destructive) {
                     Task {
-                        if await model.toggleReceipt(orderId: id, kind: kind) {
+                        if await model.revokeReceipt(orderId: id, kind: kind) {
                             model.showToast("已撤销\(kind)记录")
                         }
                     }
@@ -504,12 +504,13 @@ struct OrderFormView: View {
 
     /// 撤销某笔收款前二次确认（与 Web 版 confirm 同口径）。
     private func receiptButton(kind: String, due: Double) -> some View {
-        let received = currentOrder.map { Logic.hasReceipt($0, kind: kind, payments: model.payments) } ?? false
-        let title = received ? "撤销\(kind)记录" : "补记\(kind)已收"
-        let tint: Color = received ? Theme.sub : (kind == "定金" ? Theme.blue : Theme.green)
+        // 没收齐也留有收款痕迹（分两次收的尾款记了第一笔）时同样要能撤销，否则记错了改不回来。
+        let revocable = currentOrder.map { Logic.hasAnyReceiptOfKind($0, kind: kind, payments: model.payments) } ?? false
+        let title = revocable ? "撤销\(kind)记录" : "补记\(kind)已收"
+        let tint: Color = revocable ? Theme.sub : (kind == "定金" ? Theme.blue : Theme.green)
         return Button {
             guard let order = currentOrder else { return }
-            if received {
+            if revocable {
                 formAlert = .revokeReceipt(id: order.id, kind: kind)
             } else {
                 // Web 版：有未保存的修改时不允许补记（先保存再补记）。
@@ -533,8 +534,8 @@ struct OrderFormView: View {
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .disabled(due <= 0 && !received)
-        .opacity(due <= 0 && !received ? 0.45 : 1)
+        .disabled(due <= 0 && !revocable)
+        .opacity(due <= 0 && !revocable ? 0.45 : 1)
     }
 
     /// 当前表单内容的指纹：用来判断「有未保存的修改」（与 Web 版 editDraft 同思路）。

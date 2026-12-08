@@ -200,6 +200,7 @@ model.nextAccountId() / nextOrderId()
 await model.saveOrder(Order) / deleteOrder(Int) -> Bool
 await model.advance(order, field: .shot/.submitted/.short/.long) -> Bool
 await model.toggleReceipt(orderId:, kind: "定金"/"尾款") -> Bool
+await model.revokeReceipt(orderId:, kind: "定金"/"尾款") -> Bool   // 撤销这一期全部痕迹（流水 + 旧标记），部分收款也能撤
 await model.addPayment(Payment) / deletePayment(Payment) -> Bool
 await model.setRemind(orderId:, days: 1/3/7) / clearRemind(orderId:) -> Bool
 await model.addRemindEntry(orderId:, note:) -> Bool

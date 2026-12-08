@@ -109,8 +109,46 @@ final class TanjiNativeUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["已结清"].exists)
     }
 
-    private func openSettledDemoOrder() {
-        XCTAssertTrue(tabBarButton("订单").waitForExistence(timeout: 12))
+    /// 尾款只收了一部分（没收齐）时也要能撤销：撤销入口不能只在「整期收齐」后出现。
+    func testPartialReceiptCanBeRevokedFromDetail() {
+        app.terminate()
+        app.launchArguments = ["-tanji-reset", "-tanji-privacy-visible"]
+        app.launch()
+        openSettledDemoOrder()
+
+        tapHittable("撤销尾款记录")
+        app.buttons["撤销"].tap()
+        XCTAssertTrue(button(containing: "补记尾款已收").waitForExistence(timeout: 6))
+        let restored = button(containing: "收尾款")
+        scrollTo(restored)
+        XCTAssertTrue(restored.label.contains("¥1,100"), "撤销后应重新欠满 1,100：\(restored.label)")
+
+        restored.tap()
+        let amount = app.textFields["payment.amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 6))
+        amount.tap()
+        // 表单会把待收额预填进金额框，三击全选后再输入才是「只收一部分」。
+        amount.tap(withNumberOfTaps: 3, numberOfTouches: 1)
+        amount.typeText("500")
+        XCTAssertEqual(amount.value as? String, "500", "金额框应只剩手输的 500")
+        let save = app.buttons["payment.save"]
+        scrollTo(save)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 6), "收款表单应关掉")
+
+        let revoke = button(containing: "撤销尾款记录")
+        scrollTo(revoke)
+        XCTAssertTrue(revoke.exists, "只收了一部分也要能撤销")
+        XCTAssertFalse(app.staticTexts["已结清"].exists, "没收齐不该显示已结清")
+        revoke.tap()
+        app.buttons["撤销"].tap()
+        XCTAssertTrue(button(containing: "补记尾款已收").waitForExistence(timeout: 6))
+        let backToFull = button(containing: "收尾款")
+        scrollTo(backToFull)
+        XCTAssertTrue(backToFull.label.contains("¥1,100"), "撤销部分收款后待收要回到 1,100：\(backToFull.label)")
+    }
+
+    private func openSettledDemoOrder() {        XCTAssertTrue(tabBarButton("订单").waitForExistence(timeout: 12))
         tabBarButton("订单").tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 6))

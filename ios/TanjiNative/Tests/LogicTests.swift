@@ -71,8 +71,21 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(Logic.unFin(staleMarker, payments: payments), 500)
     }
 
-    func testOverdue() {
-        let today = Format.parseLocal("2026-11-10T09:00")!
+    /// 「留下过收款痕迹」与「整期收齐」的差别：部分收款也要能撤销。
+    func testHasAnyReceiptOfKind() {
+        let partial = [Payment(oid: 1, kind: "尾款", amount: 300, at: "2026-11-02T10:00", method: "微信", note: nil)]
+        let order = SampleOrder.make(price: 1000, deposit: 200, depositPaidAt: "2026-11-01T10:00")
+        XCTAssertFalse(Logic.hasReceipt(order, kind: "尾款", payments: partial), "只收 300 → 尾款未收齐")
+        XCTAssertTrue(Logic.hasAnyReceiptOfKind(order, kind: "尾款", payments: partial), "有部分流水 → 有痕迹")
+        XCTAssertFalse(Logic.hasAnyReceiptOfKind(order, kind: "尾款", payments: []), "没流水也没标记 → 无痕迹")
+        XCTAssertTrue(Logic.hasAnyReceiptOfKind(order, kind: "定金", payments: []), "旧的已收标记算痕迹")
+        XCTAssertTrue(Logic.hasAnyReceiptOfKind(order, kind: "定金",
+                                                payments: [Payment(oid: 1, kind: "deposit", amount: 200, at: "2026-11-01T10:00",
+                                                                   method: "微信", note: nil)]), "英文 kind 的旧流水也算痕迹")
+        XCTAssertFalse(Logic.hasAnyReceiptOfKind(order, kind: "订金", payments: partial), "不认识的类型没有痕迹")
+    }
+
+    func testOverdue() {        let today = Format.parseLocal("2026-11-10T09:00")!
         XCTAssertEqual(Logic.overdueDays(SampleOrder.make(), payments: [], today: today), 9)
         XCTAssertEqual(Logic.overdueDays(SampleOrder.make(settleVia: "douyin"), payments: [], today: today), 0,
                        "平台结算不逾期")

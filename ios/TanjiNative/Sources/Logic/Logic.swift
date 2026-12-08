@@ -142,6 +142,21 @@ enum Logic {
         return payments.contains { $0.oid == order.id }
     }
 
+    /// 某一期（定金 / 尾款）是否留下过任何收款痕迹：流水或旧的已收标记都算。
+    /// 与 `hasReceipt`（整期收齐）不同：分两次收的尾款，第一笔之后这里就是 true。
+    static func hasAnyReceiptOfKind(_ order: Order, kind: String, payments: [Payment]) -> Bool {
+        guard let spec = paymentSpec(kind) else { return false }
+        let legacy = kind == "定金" ? "deposit" : "final"
+        if payments.contains(where: { $0.oid == order.id && ($0.kind == spec.label || $0.kind == legacy) }) {
+            return true
+        }
+        switch spec.field {
+        case "depositPaidAt": return !(order.depositPaidAt?.isEmpty ?? true)
+        case "finalPaidAt": return !(order.finalPaidAt?.isEmpty ?? true)
+        default: return false
+        }
+    }
+
     private static func receivedCents(expected: Int, payments: [Payment]) -> Int {
         guard expected > 0 else { return 0 }
         var total = 0

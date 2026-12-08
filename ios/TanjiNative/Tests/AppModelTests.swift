@@ -239,6 +239,85 @@ final class AppModelTests: XCTestCase {
     }
 
     @MainActor
+    func testRevokeReceiptClearsPartialFinalPaymentsOnlyForThatPhase() async throws {
+        let store = makeStore()
+        let order = SampleOrder.make(id: 1, price: 1000, deposit: 200, depositPaidAt: "2026-11-01T10:00")
+        try store.persist(Snapshot(content: SnapshotContent(data: AppData(orders: [order])), revision: 1,
+                                   savedAt: Format.isoString(), mode: "work"), mode: .work)
+        let model = await loadedModel(store)
+        // 尾款分两次收，第一笔之后没收齐：旧的「是否已收」口径下撤销入口根本不存在。
+        let added = await model.addPayment(Payment(oid: 1, kind: "尾款", amount: 300,
+                                                    at: "2026-11-02T10:00", method: "微信", note: nil))
+        XCTAssertTrue(added)
+        let partial = try XCTUnwrap(model.order(1))
+        XCTAssertFalse(Logic.hasReceipt(partial, kind: "尾款", payments: model.payments), "只收 300 → 尾款未收齐")
+        XCTAssertTrue(Logic.hasAnyReceiptOfKind(partial, kind: "尾款", payments: model.payments))
+
+        let revokedFinal = await model.revokeReceipt(orderId: 1, kind: "尾款")
+        XCTAssertTrue(revokedFinal)
+        let revoked = try XCTUnwrap(model.order(1))
+        XCTAssertTrue(model.payments.isEmpty, "撤销要清掉这一期的全部流水")
+        XCTAssertNil(revoked.finalPaidAt)
+        XCTAssertEqual(Logic.unFin(revoked, payments: model.payments), 800, accuracy: 0.001)
+        XCTAssertEqual(revoked.depositPaidAt, "2026-11-01T10:00", "撤销尾款不能动定金")
+        XCTAssertEqual(try XCTUnwrap(store.loadSnapshot(mode: .work).snapshot).content.payments.count, 0, "撤销要落盘")
+
+        let again = await model.revokeReceipt(orderId: 1, kind: "尾款")
+        XCTAssertFalse(again, "没有痕迹时撤销是空操作")
+    }
+
+    @MainActor
+    func testRevokeReceiptClearsLegacyEnglishKindFlowsAndMarkers() async throws {
+        let store = makeStore()
+        let order = SampleOrder.make(id: 1, price: 1000, deposit: 200, depositPaidAt: "2026-11-01T10:00")
+        // 旧 JSON 备份里的流水 kind 是英文（deposit / final），标记也早已写好。
+        let legacy = Payment(oid: 1, kind: "deposit", amount: 200,
+                             at: "2026-11-01T10:00", method: "微信", note: nil)
+        let data = AppData(orders: [order], payments: [legacy])
+        try store.persist(Snapshot(content: SnapshotContent(data: data), revision: 1,
+                                   savedAt: Format.isoString(), mode: "work"), mode: .work)
+        let model = await loadedModel(store)
+
+        let revokedDeposit = await model.revokeReceipt(orderId: 1, kind: "定金")
+        XCTAssertTrue(revokedDeposit)
+        XCTAssertTrue(model.payments.isEmpty, "英文 kind 的旧流水也要一起撤销")
+        XCTAssertNil(model.order(1)?.depositPaidAt)
+        XCTAssertFalse(Logic.hasAnyReceiptOfKind(try XCTUnwrap(model.order(1)), kind: "尾款", payments: model.payments))
+        let disk = try XCTUnwrap(store.loadSnapshot(mode: .work).snapshot)
+        XCTAssertTrue(disk.content.orders.first?.depositPaidAt == nil, "撤销后的标记要落盘")
+    }
+
+    @MainActor
+    func testRevokeReceiptFailureKeepsMemoryAndFlagsStorage() async throws {
+        let store = makeStore()
+        let order = SampleOrder.make(id: 1, price: 1000, deposit: 200)
+        let data = AppData(orders: [order],
+                           payments: [Payment(oid: 1, kind: "尾款", amount: 300,
+                                              at: "2026-11-02T10:00", method: "微信", note: nil)])
+        try store.persist(Snapshot(content: SnapshotContent(data: data), revision: 1,
+                                   savedAt: Format.isoString(), mode: "work"), mode: .work)
+        let model = await loadedModel(store)
+        let db = try SQLiteDatabase(path: store.databaseURL.path)
+        try db.execute("""
+        CREATE TRIGGER fail_revoke_delete BEFORE DELETE ON orders
+        WHEN OLD.mode='work' BEGIN SELECT RAISE(ABORT, 'forced revoke save failure'); END
+        """)
+
+        let failedRevoke = await model.revokeReceipt(orderId: 1, kind: "尾款")
+        XCTAssertFalse(failedRevoke)
+        XCTAssertTrue(model.payments.isEmpty, "撤销已生效于内存，落盘失败不回滚")
+        XCTAssertNotNil(model.storageAlert, "落盘失败必须留下可见的存储告警")
+        let disk = try XCTUnwrap(store.loadSnapshot(mode: .work).snapshot)
+        XCTAssertEqual(disk.content.payments.count, 1, "磁盘仍是撤销前的快照")
+
+        try db.execute("DROP TRIGGER fail_revoke_delete")
+        let retried = await model.save()
+        XCTAssertTrue(retried)
+        let reloaded = await loadedModel(store)
+        XCTAssertTrue(reloaded.payments.isEmpty, "后续落盘要带走撤销结果")
+    }
+
+    @MainActor
     func testImportHonorsExplicitNotificationFlagAndOnlyPreservesWhenMissing() async {
         let model = await loadedModel(makeStore())
         XCTAssertTrue(model.data.notifyEnabled)

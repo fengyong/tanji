@@ -655,15 +655,18 @@ struct OrderDetailView: View {
     private var receiptToggles: some View {
         let depositReceived = Logic.hasReceipt(current, kind: "定金", payments: model.payments)
         let finalReceived = Logic.hasReceipt(current, kind: "尾款", payments: model.payments)
+        // 没收回齐但已有流水（分两次收的尾款记了第一笔）也要能撤销，否则记错了改不回来。
+        let depositRevocable = depositReceived || Logic.hasAnyReceiptOfKind(current, kind: "定金", payments: model.payments)
+        let finalRevocable = finalReceived || Logic.hasAnyReceiptOfKind(current, kind: "尾款", payments: model.payments)
         let depositDue = Logic.unDep(current, payments: model.payments)
         let finalDue = Logic.unFin(current, payments: model.payments)
-        if (depositReceived || depositDue > 0) || (finalReceived || finalDue > 0) {
+        if (depositRevocable || depositDue > 0) || (finalRevocable || finalDue > 0) {
             HStack(spacing: 9) {
                 // 没约定定金的单没有「补记 / 撤销定金」可言：点了只会提示成功、数据没变化。
-                if current.deposit > 0 || depositReceived {
-                    receiptToggle(kind: "定金", received: depositReceived)
+                if current.deposit > 0 || depositRevocable {
+                    receiptToggle(kind: "定金", revocable: depositRevocable)
                 }
-                receiptToggle(kind: "尾款", received: finalReceived)
+                receiptToggle(kind: "尾款", revocable: finalRevocable)
             }
             Text("撤销仅用于纠正错误收款，会同时移除对应流水。")
                 .font(Theme.body(10.5))
@@ -672,9 +675,9 @@ struct OrderDetailView: View {
         }
     }
 
-    private func receiptToggle(kind: String, received: Bool) -> some View {
+    private func receiptToggle(kind: String, revocable: Bool) -> some View {
         Button {
-            if received {
+            if revocable {
                 // 撤销会删流水、无法恢复：先确认。补记是补一笔，直接执行。
                 alertState = .undoReceipt(kind)
             } else {
@@ -686,9 +689,9 @@ struct OrderDetailView: View {
                 }
             }
         } label: {
-            Text(received ? "撤销\(kind)记录" : "补记\(kind)已收")
+            Text(revocable ? "撤销\(kind)记录" : "补记\(kind)已收")
                 .font(Theme.body(12, weight: .bold))
-                .foregroundStyle(received ? Theme.sub : Theme.ink2)
+                .foregroundStyle(revocable ? Theme.sub : Theme.ink2)
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: 42)
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
@@ -700,7 +703,8 @@ struct OrderDetailView: View {
 
     private func undoReceipt(_ kind: String) {
         Task {
-            if await model.toggleReceipt(orderId: current.id, kind: kind) {
+            // 用撤销而不是取反：部分收款没收回齐时「是否已收」是 false，取反会变成再补记一次。
+            if await model.revokeReceipt(orderId: current.id, kind: kind) {
                 model.showToast("已撤销\(kind)记录")
             }
             changed()
