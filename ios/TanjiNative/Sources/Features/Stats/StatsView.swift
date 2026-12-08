@@ -91,11 +91,9 @@ struct StatsView: View {
                         MiniStat(value: Format.fmtMoney(stats.dealSum, masked: model.privacyHidden),
                                  label: "成交额 · \(stats.deals.count) 单")
                         MiniStat(value: Format.fmtMoney(stats.paidSum, masked: model.privacyHidden),
-                                 label: "实收金额 · \(stats.paid.count) 笔",
-                                 valueColor: Theme.green)
+                                 label: "实收金额 · \(stats.paid.count) 笔")
                         MiniStat(value: "\(stats.done.count) 单",
-                                 label: "已交付完结（按交付日）",
-                                 valueColor: Theme.brandInk)
+                                 label: "已交付完结（按交付日）")
                         MiniStat(value: Format.fmtMoney(averageDeal, masked: model.privacyHidden),
                                  label: "客单价")
                     }

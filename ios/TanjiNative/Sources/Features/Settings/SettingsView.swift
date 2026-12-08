@@ -152,6 +152,7 @@ struct SettingsView: View {
                         } label: {
                             SettingsMenuRow(title: "添加账号",
                                            subtitle: "订单挂账号，报名资料一键拷贝",
+                                           showsDivider: false,
                                            leading: {
                                                SettingsMenuIcon(systemName: "person.crop.circle",
                                                                 background: Theme.brandSoft,

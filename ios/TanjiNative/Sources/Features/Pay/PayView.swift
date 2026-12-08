@@ -45,6 +45,7 @@ struct PayView: View {
                     moneyHero
                     bucketSegment
                     bucketChips
+                    quickFilterNotice
                     orderSection
                     recentSection
                 }
@@ -184,6 +185,42 @@ struct PayView: View {
             Spacer(minLength: 0)
         }
         .padding(.bottom, 11)
+    }
+
+    /// 两个快捷筛选写的是 `over` / `snoozed`，不在分段器的 tag 里，
+    /// 选中后分段器四项全灰。得显出来，否则列表被筛过却看不出为什么少了单。
+    private static let quickBucketNames = [
+        "over": "待催收",
+        "snoozed": "已设提醒"
+    ]
+
+    @ViewBuilder
+    private var quickFilterNotice: some View {
+        if let name = Self.quickBucketNames[model.payBucket] {
+            HStack(spacing: 8) {
+                Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                    .font(Theme.body(13, weight: .semibold))
+                    .foregroundStyle(Theme.brandInk)
+                Text("只看：\(name)")
+                    .font(Theme.body(12, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                Spacer(minLength: 0)
+                Button {
+                    model.payBucket = "all"
+                } label: {
+                    Text("清除")
+                        .font(Theme.body(12, weight: .bold))
+                        .foregroundStyle(Theme.brandInk)
+                        .frame(minHeight: 44)
+                }
+                .accessibilityLabel("清除筛选，看全部待收订单")
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 2)
+            .background(Theme.brandSoft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .accessibilityElement(children: .contain)
+            .padding(.bottom, 11)
+        }
     }
 
     // MARK: - 待收订单

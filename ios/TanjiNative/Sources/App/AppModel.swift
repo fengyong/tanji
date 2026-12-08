@@ -415,7 +415,6 @@ final class AppModel: ObservableObject {
         if let last = lastAdvanceAt[order.id], now.timeIntervalSince(last) < Self.advanceDebounce {
             return false
         }
-        lastAdvanceAt[order.id] = now
         let stamp = Logic.nowString()
         switch field {
         case .shot: data.orders[index].shotAt = stamp
@@ -423,7 +422,10 @@ final class AppModel: ObservableObject {
         case .short: data.orders[index].shortAt = stamp
         case .long: data.orders[index].longAt = stamp
         }
-        return await save()
+        // 去抖戳等落盘成功再打：打在前面的话，写盘失败后 0.8 秒内的重试会被当成连点静默吞掉。
+        guard await save() else { return false }
+        lastAdvanceAt[order.id] = now
+        return true
     }
 
     /// 同一张单两次推进之间的最小间隔（秒）。

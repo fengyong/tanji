@@ -854,7 +854,9 @@ private struct OrderFormRow<Content: View>: View {
             content
         }
         .padding(.vertical, 6)
-        .frame(minHeight: 56)
+        // 撑满行宽：Picker 这类不贪婪的内容会让 HStack 只占固有宽度，
+        // 底部分隔线就跟着只画半截。
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.line).frame(height: 1)
         }

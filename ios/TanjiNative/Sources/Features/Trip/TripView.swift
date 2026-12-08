@@ -100,6 +100,8 @@ struct TripView: View {
                             .font(Theme.display(20, weight: .bold))
                             .foregroundStyle(Theme.ink)
                             .lineLimit(1)
+                            // 大字号下右侧三个按钮把宽度吃掉，标题不缩字号就会被截成「2026…」。
+                            .minimumScaleFactor(0.5)
                         Spacer(minLength: 0)
                         monthNav
                     }
@@ -117,6 +119,8 @@ struct TripView: View {
                     Text(text)
                         .font(Theme.body(9.5, weight: .bold))
                         .foregroundStyle(Theme.sub)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -566,8 +570,9 @@ private struct TripDayCell: View {
                 .stroke(border, lineWidth: 1))
             .overlay(alignment: .topTrailing) {
                 if let badge {
+                    // 角标不跟字号放大：格子宽度不放大，AX5 下放大的 emoji 会盖住日期数字。
                     Text(badge.emoji)
-                        .font(Theme.body(9))
+                        .font(.system(size: 9))
                         .padding(.trailing, 2)
                         .padding(.top, 1)
                 }

@@ -50,7 +50,7 @@ struct DailyIncomeChart: View {
                     .foregroundStyle(Theme.green)
             }
 
-            // 摘要：不看图也知道量级
+            // 摘要：不看图也知道量级。三格必须等高，否则第三格多一行脚注会把另两格顶歪。
             HStack(spacing: 8) {
                 summaryCell(title: "区间合计", value: maskAmount(total))
                 summaryCell(title: "日均", value: maskAmount(average))
@@ -58,32 +58,41 @@ struct DailyIncomeChart: View {
                             footnote: best.map { Format.fmtD($0.day) })
             }
 
-            if let selected {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(Theme.brand)
-                        .frame(width: 7, height: 7)
-                    Text("\(Format.fmtD(selected.day)) 实收 \(maskAmount(selected.amount))")
-                        .font(Theme.body(12, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.ink)
-                    Text("· \(selected.count) 笔")
-                        .font(Theme.body(11.5))
+            Group {
+                if let selected {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(Theme.brand)
+                            .frame(width: 7, height: 7)
+                        Text("\(Format.fmtD(selected.day)) 实收 \(maskAmount(selected.amount))")
+                            .font(Theme.body(12, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.ink)
+                        Text("· \(selected.count) 笔")
+                            .font(Theme.body(11.5))
+                            .foregroundStyle(Theme.sub)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(Theme.brandSoft.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else {
+                    Text("点柱子看当日金额")
+                        .font(Theme.body(11))
                         .foregroundStyle(Theme.sub)
-                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Theme.brandSoft.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            } else {
-                Text("点柱子看当日金额")
-                    .font(Theme.body(11))
-                    .foregroundStyle(Theme.sub)
             }
+            // 横幅比提示语高一圈内边距；不锁高的话每次点柱子，下方整块内容都要跳一下。
+            .frame(minHeight: statusRowHeight, alignment: .leading)
 
             chart
                 .frame(height: 148)
         }
+    }
+
+    /// 选中横幅的实际高度：12pt 粗体行高 + 上下各 7pt 内边距。
+    private var statusRowHeight: CGFloat {
+        ThemeScale.shared.uiFont(size: 12, weight: .bold, design: nil).lineHeight + 14
     }
 
     private func summaryCell(title: String, value: String, footnote: String? = nil) -> some View {
@@ -106,6 +115,8 @@ struct DailyIncomeChart: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 9)
         .padding(.vertical, 8)
+        // 三格拉成等高、底板对齐；内容仍顶对齐，标题才在一条线上。
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.paper.opacity(0.7), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
@@ -161,26 +172,33 @@ struct DailyIncomeChart: View {
                 }
             }
         }
+        // 选柱子只认「点」：DragGesture(minimumDistance: 0) 挂在 chartOverlay 上会独占触摸，
+        // 图表占了大半屏，用户在图上往下滑整页就不动了（simultaneousGesture 和 chartXSelection 都拦不住）。
+        // 离散手势不参与 pan 竞争，页面滚动照常。
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 Rectangle()
                     .fill(.clear)
                     .contentShape(Rectangle())
                     .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { drag in
-                                guard let plotFrame = proxy.plotFrame else { return }
-                                let origin = geometry[plotFrame].origin
-                                let x = drag.location.x - origin.x
-                                guard let date: Date = proxy.value(atX: x) else { return }
-                                let day = Format.dayString(date)
-                                if let match = points.first(where: { $0.day == day }) {
-                                    selectedDay = match.day
-                                }
+                        SpatialTapGesture()
+                            .onEnded { tap in
+                                let before = selectedDay
+                                selectDay(at: tap.location, proxy: proxy, geometry: geometry)
+                                // 再点一次已选中的柱子 = 取消选中。
+                                if selectedDay == before { selectedDay = nil }
                             }
                     )
             }
         }
+    }
+
+    /// 按屏幕坐标选一天；落在没有柱子的位置时清空选中。
+    private func selectDay(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
+        guard let plotFrame = proxy.plotFrame else { return }
+        let x = location.x - geometry[plotFrame].origin.x
+        guard let date: Date = proxy.value(atX: x) else { return }
+        selectedDay = points.first { $0.day == Format.dayString(date) }?.day
     }
 
     private func barStyle(_ point: Point) -> LinearGradient {
@@ -188,7 +206,7 @@ struct DailyIncomeChart: View {
         if point.amount <= 0 {
             return LinearGradient(colors: [Theme.line, Theme.line], startPoint: .bottom, endPoint: .top)
         }
-        let top = dim ? Theme.brand.opacity(0.42) : Color(hex: "#E9A07D")
+        let top = dim ? Theme.brand.opacity(0.42) : Theme.brandTop
         let bottom = dim ? Theme.brand.opacity(0.22) : Theme.brand
         return LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom)
     }

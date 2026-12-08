@@ -126,6 +126,9 @@ enum Theme {
     /// 深色外观里若把橘提亮，近白文字就压不到 4.5:1；保持深橘才守得住对比度。
     static let brandAction = Color(hex: "#C54E2C")
     static let brandSoft = Color.dynamic(light: "#FBE5D9", dark: "#3B241B")
+    /// 品牌橘的提亮端：柱状图这类「上亮下深」的渐变用。
+    /// 两种外观都要比 `brand` 更亮，否则深色外观下渐变会反向、柱子整体发灰。
+    static let brandTop = Color.dynamic(light: "#E9A07D", dark: "#FFB08C")
 
     // 品牌深色卡面
     //
@@ -218,7 +221,7 @@ enum Palette {
 
     static func payTint(_ pay: String) -> (Color, Color) {
         switch pay {
-        case "待定金": return (Theme.sub, Theme.paperDeep)
+        case "待定金": return (Theme.ink2, Theme.paperDeep)
         case "待尾款": return (Theme.orange, Theme.orangeSoft)
         case "平台结算": return (Theme.blue, Theme.blueSoft)
         case "已逾期": return (Theme.red, Theme.redSoft)
