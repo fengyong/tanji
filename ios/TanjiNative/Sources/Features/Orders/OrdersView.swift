@@ -82,7 +82,10 @@ struct OrdersView: View {
 
     /// 导航大标题由系统导航栏承担，这里只放标题说不完的那句话。
     private var header: some View {
-        ScreenIntro(subtitle: "\(baseOrders.count) 笔订单 · 点一行推进下一步")
+        // 一笔订单都没有时没有「一行」可点，下半句就不写了；怎么新建由空状态那句话交代。
+        ScreenIntro(subtitle: baseOrders.isEmpty
+            ? "\(baseOrders.count) 笔订单"
+            : "\(baseOrders.count) 笔订单 · 点一行推进下一步")
     }
 
     // MARK: - 列表
@@ -141,13 +144,11 @@ struct OrdersView: View {
     @ViewBuilder
     private var listContent: some View {
         if visibleOrders.isEmpty {
-            EmptyState(title: model.orderQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                       ? "这个分类暂时没有订单"
-                       : "没有找到匹配的订单",
-                       subtitle: model.orderQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                       ? "点右上角「+」新建一笔"
-                       : nil)
-            .padding(.top, 18)
+            let searching = !model.orderQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            EmptyState(title: searching ? "没有找到匹配的订单" : "这个分类暂时没有订单",
+                       subtitle: searching ? nil : "点右上角「+」新建一笔",
+                       systemImage: searching ? "magnifyingglass" : "list.clipboard")
+                .padding(.top, 18)
         } else {
             VStack(spacing: 12) {
                 ForEach(visibleOrders) { order in
@@ -258,7 +259,7 @@ struct OrdersView: View {
 
 // MARK: - 订单卡片
 
-/// 订单卡片：OrderRow + 行内状态标签 + 行内推进按钮。
+/// 订单卡片：订单行（状态标签 + 带收款摘要的脚注行）+ 可选的行内推进按钮。
 private struct OrderCard: View {
     let order: Order
     let account: Account?
@@ -273,6 +274,10 @@ private struct OrderCard: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
+        let step = OrderStep.next(for: order)
+        let owed = Logic.owedOf(order, payments: model.payments)
+        let owedText = owed > 0 ? "待收 \(Format.fmtMoney(owed, masked: masked))" : "已结清"
+        let owedColor = owed > 0 ? Theme.red : Theme.sub
         CardBox {
             VStack(alignment: .leading, spacing: 10) {
                 OrderRow(order: order,
@@ -282,34 +287,39 @@ private struct OrderCard: View {
                          price: price,
                          masked: masked,
                          footnote: footnote,
+                         // 没有推进按钮时，「待收」收进脚注行，卡片不再为它单空出一行；
+                         // 有推进按钮时它陪按钮站在最后一行。
+                         owedText: step == nil ? owedText : nil,
+                         owedColor: owedColor,
+                         // 有推进按钮时行底再收一点：外层 10pt 间距 + 按钮行自带高度已经够了，
+                         // 默认 14pt 会让「待收 + 按钮」那一行上方空出一大截；按钮仍独立成行，点击区不重叠。
+                         bottomPadding: step == nil ? 14 : 4,
+                         extraChips: {
+                             if !order.channel.isEmpty && order.channel != "直客" {
+                                 Chip(text: order.channel)
+                             }
+                             // Web 版列表只在「达到催收阈值」时挂「欠 N 天」红标。
+                             if Logic.isOver(order, payments: model.payments, threshold: model.threshold) {
+                                 Chip(text: "欠 \(Logic.overdueDays(order, payments: model.payments)) 天",
+                                      ink: Theme.red, background: Theme.redSoft)
+                             }
+                             if Logic.snoozed(order) {
+                                 Chip(text: "已设提醒")
+                             }
+                         },
                          onTap: onTap)
-                footer
-            }
-        }
-    }
-
-    private var footer: some View {
-        let owed = Logic.owedOf(order, payments: model.payments)
-        return HStack(spacing: 6) {
-            if !order.channel.isEmpty && order.channel != "直客" {
-                Chip(text: order.channel)
-            }
-            // Web 版列表只在「达到催收阈值」时挂「欠 N 天」红标。
-            if Logic.isOver(order, payments: model.payments, threshold: model.threshold) {
-                let days = Logic.overdueDays(order, payments: model.payments)
-                Chip(text: "欠 \(days) 天", ink: Theme.red, background: Theme.redSoft)
-            }
-            if Logic.snoozed(order) {
-                Chip(text: "已设提醒")
-            }
-            Spacer(minLength: 6)
-            Text(owed > 0 ? "待收 \(Format.fmtMoney(owed, masked: masked))" : "已结清")
-                .font(Theme.body(11.5, weight: .semibold))
-                .foregroundStyle(owed > 0 ? Theme.red : Theme.sub)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            if let step = OrderStep.next(for: order) {
-                OrderStepButton(title: step.title, store: order.store) { onAdvance(step) }
+                if let step {
+                    // 推进按钮是独立动作，不能嵌进行点击区：有它时单独占最后一行。
+                    HStack(spacing: 6) {
+                        Spacer(minLength: 0)
+                        Text(owedText)
+                            .font(Theme.body(11.5, weight: .semibold))
+                            .foregroundStyle(owedColor)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        OrderStepButton(title: step.title, store: order.store) { onAdvance(step) }
+                    }
+                }
             }
         }
     }
@@ -363,7 +373,7 @@ private struct OrderStepButton: View {
                 .background(Theme.brandSoft, in: Capsule())
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityLabel("标记\(title)：\(store)")
     }
 }

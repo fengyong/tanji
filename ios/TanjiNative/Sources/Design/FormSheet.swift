@@ -1,0 +1,159 @@
+import SwiftUI
+
+/// 表单弹层外壳：系统导航栏（左「取消」· 居中标题 · 右主操作）+ 内嵌分组列表。
+///
+/// 各表单（订单、收款、催收跟进、到账日、账号）共用这一套，只做外壳与行样式，
+/// 校验与保存流程仍由各表单自己负责。
+/// 提示条宿主挂在 List 上而不是最外层：这样提示条落在导航栏下方，不压标题。
+struct FormSheet<Content: View>: View {
+    /// 导航栏标题。
+    let title: String
+    /// 左上角按钮文案。
+    var cancelTitle: String = "取消"
+    let onCancel: () -> Void
+    /// 右上角主操作文案。
+    var confirmTitle: String = "保存"
+    var confirmDisabled: Bool = false
+    /// 主操作的可访问性标识；空串时不加。
+    var confirmIdentifier: String = ""
+    /// 主操作左边的附加按钮（账号表单的隐私开关用）。
+    var tools: AnyView? = nil
+    let onConfirm: () -> Void
+    /// 列表内容：若干 Section。
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        NavigationStack {
+            List {
+                content
+                    // 行修饰符挂在整块内容上会透传给里面的 Section 和行，
+                    // 各表单不必逐行重复；页脚要露底色的话在页脚上自己清掉。
+                    .listRowBackground(Theme.card)
+                    .listRowSeparatorTint(Theme.line)
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(ScreenBackground())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            // toolbar 必须挂在导航栈里面的列表上：表单是 sheet，外层没有导航栏，
+            // 挂在外面的话「取消」和主操作按钮根本画不出来。
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(cancelTitle, action: onCancel)
+                }
+                // 附加按钮和主操作是两件不相干的事，中间放一个系统分隔，各占一个玻璃胶囊；
+                // 不隔开的话，哪怕各占一个 ToolbarItem，系统还是会并进同一个胶囊
+                // （账号表单的「隐私开关 + 添加」）。
+                if let tools {
+                    ToolbarItem(placement: .topBarTrailing) { tools }
+                    if #available(iOS 26.0, *) {
+                        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) { confirmButton }
+            }
+            .toastHost()
+        }
+    }
+
+    @ViewBuilder
+    private var confirmButton: some View {
+        if confirmIdentifier.isEmpty {
+            baseConfirm
+        } else {
+            baseConfirm
+                .accessibilityIdentifier(confirmIdentifier)
+        }
+    }
+
+    private var baseConfirm: some View {
+        Button(confirmTitle, action: onConfirm)
+            .bold()
+            .disabled(confirmDisabled)
+    }
+}
+
+/// 表单行：左标签、右内容（对应 Web 版 .frow 的系统列表版）。
+///
+/// 行内边距与分隔线由 List 负责，这里只排版面：标签靠左，内容靠右收齐。
+struct FormFieldRow<Content: View>: View {
+    let label: String
+    @ViewBuilder var content: Content
+
+    init(_ label: String, @ViewBuilder content: () -> Content) {
+        self.label = label
+        self.content = content()
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(label)
+                .font(Theme.body(17))
+                .foregroundStyle(Theme.ink)
+            content
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+}
+
+/// 表单里的单选药丸（服务商预设、收款方式、快速记录、账号单选共用）。
+///
+/// 用系统按钮样式而不是自绘胶囊：选中 / 未选的样式类型不同，
+/// 只能用 `if` 分两个分支写，三目运算符没法在两种 ButtonStyle 之间选。
+struct FormChoiceChip: View {
+    let title: String
+    let selected: Bool
+    /// 可访问性标识；空串时不加（账号表单的等级药丸等需要精确定位的调用方传入）。
+    var identifier: String = ""
+    /// 可访问性标签；空串时不加。
+    var accessibilityLabel: String = ""
+    let action: () -> Void
+
+    var body: some View {
+        if selected {
+            chip
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.ink)
+        } else {
+            chip
+                .buttonStyle(.bordered)
+                .tint(Theme.ink2)
+        }
+    }
+
+    private var chip: some View {
+        Button(action: action) {
+            Text(title)
+                .font(Theme.body(15, weight: .semibold))
+        }
+        .modifier(ChipIdentifier(identifier: identifier))
+        .modifier(ChipAccessibilityLabel(label: accessibilityLabel))
+    }
+}
+
+/// 标识 / 标签只在非空时挂：`if` 分支已经占掉了 body，这里用小 modifier 收拢，
+/// 现有不传这两个参数的调用点不受影响。
+private struct ChipIdentifier: ViewModifier {
+    let identifier: String
+
+    func body(content: Content) -> some View {
+        if identifier.isEmpty {
+            content
+        } else {
+            content.accessibilityIdentifier(identifier)
+        }
+    }
+}
+
+private struct ChipAccessibilityLabel: ViewModifier {
+    let label: String
+
+    func body(content: Content) -> some View {
+        if label.isEmpty {
+            content
+        } else {
+            content.accessibilityLabel(label)
+        }
+    }
+}

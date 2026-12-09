@@ -307,23 +307,32 @@ IconButton(systemName:active:accessibility:action:)
 SegmentedTabs(items:selection:)
 PrivacyToggleButton()                   // 顶栏的金额眼睛开关（图标与无障碍标签统一在这里）
 storageAlertBar()                       // 存储异常横幅：根视图和每个 sheet 内容都要挂
-keyboardDoneOverlay(focused:)           // 数字键盘上方的「完成」浮钮，挂在页面的 PageScroll 上
+keyboardDoneOverlay(focused:)           // 数字键盘上方的「完成」浮钮；表单挂在 FormSheet 外层
 RowItem(title:subtitle:titleColor:leading:trailing:)
 AccountBadge(account:compact:)
-EmptyState(title:subtitle:)
+AccountMark(account:side:fontSize:)     // 账号头像圆点（标识与账号单选药丸共用）
+EmptyState(title:subtitle:systemImage:) // 图标跟场景走（camera / banknote / paperplane…）
 SearchField(text:$placeholder:)
 ToastOverlay(message:)                  // 提示条本体（在 ToastHost.swift）
-OrderRow(order:account:work:pay:price:masked:footnote:onTap:)
+OrderRow(order:account:work:pay:price:masked:footnote:owedText:owedColor:extraChips:bottomPadding:onTap:)
 CompactOrderRow(order:account:work:pay:price:masked:leading:footnote:showAccount:onTap:)
+Button 的 .pressable 样式               // 自绘按钮的按压态；自绘按钮一律用它，不用 .plain
+
+// 表单弹层外壳（Sources/Design/FormSheet.swift，约定见 5.3）
+FormSheet(title:onCancel:confirmTitle:confirmDisabled:confirmIdentifier:tools:onConfirm:) { Sections }
+FormFieldRow("标签") { content }
+FormChoiceChip(title:selected:identifier:accessibilityLabel:action:)
 ```
 
 配色：`Theme.paper / card / ink / sub / line / brand / brandInk / green / orange / red / blue / purple`，
 `Theme.display(_:)` 是衬线标题字体，`Theme.body(_:weight:)` 是正文。
 
-**键盘上方的「完成」不要用 `ToolbarItem(placement: .keyboard)`**（2026-12-07 在 iOS 27.2 模拟器实测）：
-它只在 `NavigationStack` 里的输入框上渲染，而订单 / 收款 / 账号这几个表单弹层没有导航栈；
-把弹层包进 `NavigationStack` 会让弹层撑成全屏高度。输入框底层也不是 `UITextField`，挂不了 UIKit 附件栏。
-统一用 `keyboardDoneOverlay(focused:)`，表单里用 `@FocusState` 判断数字输入框是否聚焦。
+**键盘上方的「完成」统一用 `keyboardDoneOverlay(focused:)`**，表单里用 `@FocusState` 判断数字输入框是否聚焦。
+不要用 `ToolbarItem(placement: .keyboard)`：表单弹层原先没有导航栈时它根本不渲染（2026-12-07 在 iOS 27.2 模拟器实测）；
+现在表单都包在 `FormSheet` 的 `NavigationStack` 里（2026-12-09 起），系统键盘工具条在这批输入框上是否可用**没有重新验证**，
+而且输入框底层不是 `UITextField`，挂不了 UIKit 附件栏，所以不换。
+原先这里记的「把弹层包进 `NavigationStack` 会让弹层撑成全屏高度」在 2026-12-09 复测**没有复现**
+（同一台 iOS 27.2 模拟器，sheet 顶部的留白不变）。
 
 ## 5.1 提示条宿主（`Sources/Design/ToastHost.swift`）
 
@@ -362,6 +371,35 @@ someHeader.toastTopAnchor()
 ```swift
 WrapLayout(spacing: 6, lineSpacing: 6) { ... }   // 标签行折行（Sources/Design/WrapLayout.swift）
 ```
+
+## 5.3 表单弹层（`Sources/Design/FormSheet.swift`）
+
+订单、收款、催收跟进、到账日、账号五个表单弹层都是「系统导航栏 + 内嵌分组列表」，外壳统一用 `FormSheet`。
+用户明确要的是正宗 iOS 风格，不要再改回自绘顶栏 + 下划线平铺行。
+
+- **导航栏**：左「取消」· 标题居中 · 右主操作（加粗）。主操作的可访问性标识用 `confirmIdentifier` 传
+  （`order.save` / `payment.save` / `remind.save` / `account.save`），表单底部不再放 `PrimaryButton`。
+- **`.toolbar` 必须挂在 `NavigationStack` 里面的 `List` 上**。挂在栈外面时 sheet 没有可挂的导航栏，
+  标题还在、左右按钮却整组不出现（2026-12-09 实测，自动化仍找得到「取消」，截图才发现）。
+- **附加按钮（`tools`）和主操作之间放 `ToolbarSpacer(.fixed, placement: .topBarTrailing)`**（iOS 26+，
+  包在 `#available` 里），两个按钮才各占一个玻璃胶囊。只拆成两个同 placement 的 `ToolbarItem` 不够，
+  系统照样并进同一个胶囊，主操作就和不相干的按钮挤在一起（账号表单的「隐私开关 + 添加」，2026-12-10 实测）。
+- **校验和落盘失败用系统 `.alert`**（标题「请检查一下」，只有「好」）：保存按钮在导航栏上，
+  用户可能停在表单顶部，页内红字不在屏幕里。同一视图只挂一个 alert，所以并进各表单原有的 `FormAlert` 枚举。
+- **不写装饰性的分组小标题**（「去哪拍」「什么时候 · 怎么结」这类只把字段名重说一遍的都算）。
+  字段自己说不清时用 Section footer。
+- **选项少的单选直接摆出来**（`FormChoiceChip` + `WrapLayout`），不用 `Menu` / `Picker` 让用户多点一下。
+  「账号归属」只能在已有账号里选，没有「未指定」；「结算方式」「送审结果」同样是摆出来的单选。
+  选项多且文字短的（「类型」16 个）才用原生 `Picker` 行。
+- **一行放不下的内容别硬塞**：insetGrouped 每行内容宽约 320pt（393pt 机型），超宽的行系统会居中摆放，
+  左右各凸出一截、和上下行对不齐（2026-12-09「预约时间」实测）。`FormFieldRow` 只适合「短标签 + 窄控件」；
+  标签加多个控件 / 药丸放不进一行时，标签独占一行、控件另起一行
+  （订单表单的 `appointmentRow` / `providerBlock` / `settleViaBlock`，收款表单的 `paidAtRow`）。日期和时间保持两个独立的紧凑 `DatePicker`：
+  UI 测试按系统标签「日期选择器」定位，合并成一个会找不到。
+- **关闭按钮是「取消」**：UI 测试里关这五个表单找 `app.buttons["取消"]`。设置页、订单详情仍是自绘顶栏的「关闭」。
+- `.toastHost()` 由 `FormSheet` 挂在 List 上（提示条落在导航栏下方），表单不要再挂一次；
+  `keyboardDoneOverlay(focused:)`、`storageAlertBar()`、`interactiveDismissDisabled`、`.alert` 挂在 `FormSheet` 外层。
+- `listRowBackground(Theme.card)` 挂在内容上会透传给 footer；页脚要露出纸色底时，在页脚的 `Text` 上加 `.listRowBackground(Color.clear)`。
 
 ## 6. 服务（`Sources/Services/`）
 
@@ -454,6 +492,8 @@ struct DocumentPicker: UIViewControllerRepresentable {
 ```
 
 弹层统一用 `.sheet(item:)` / `.sheet(isPresented:)` 呈现，内部 `@Environment(\.dismiss) private var dismiss` 关闭。
+其中 `OrderFormView` / `PaymentFormView` / `RemindLogView` / `ExpectPayView` / `AccountFormView` 的界面层是
+`FormSheet`（见 5.3）；这几个 `init` 签名和回调不变。
 
 ## 8. Web 版对应源码（写界面前必读）
 

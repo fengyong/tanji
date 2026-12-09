@@ -247,7 +247,7 @@ final class TanjiNativeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["¥✱✱✱"].waitForExistence(timeout: 3), "收款弹层金额必须打码")
         XCTAssertFalse(button(containing: "确认收款").isEnabled)
 
-        app.buttons["关闭"].firstMatch.tap()
+        app.buttons["取消"].firstMatch.tap()
         tabBarButton("统计").tap()
         let masked = app.staticTexts.matching(NSPredicate(format: "label == %@", "¥✱✱✱")).firstMatch
         XCTAssertTrue(masked.waitForExistence(timeout: 6), "统计图及摘要金额必须打码")
@@ -271,7 +271,7 @@ final class TanjiNativeUITests: XCTestCase {
         XCTAssertFalse(app.otherElements["payment.privacyNotice"].firstMatch.exists,
                        "金额可见时不应出现隐私说明")
         XCTAssertTrue(button(containing: "确认收款").isEnabled, "金额可见时确认收款应可点")
-        app.buttons["关闭"].firstMatch.tap()
+        app.buttons["取消"].firstMatch.tap()
 
         // 金额隐藏：讲清原因，并给出验证入口。
         app.terminate()
@@ -353,7 +353,8 @@ final class TanjiNativeUITests: XCTestCase {
     /// 表单填了内容后，关闭要先确认，不能一点就丢；没填内容时直接关。
     func testOrderFormAsksBeforeDiscardingChanges() {
         XCTAssertTrue(app.staticTexts["今日安排"].waitForExistence(timeout: 8))
-        let close = app.buttons["关闭"].firstMatch
+        // 订单表单换成系统导航栏后，关闭按钮是左上角的「取消」。
+        let close = app.buttons["取消"].firstMatch
 
         // 什么都没填：直接关闭，不弹确认。
         app.buttons["新建预约"].firstMatch.tap()
@@ -441,7 +442,7 @@ final class TanjiNativeUITests: XCTestCase {
 
         save.doubleTap()
         // 「今日安排」在表单底下也查得到，要等表单真正收起来再去点底部标签。
-        XCTAssertTrue(app.buttons["关闭"].firstMatch.waitForNonExistence(timeout: 8), "保存后表单应关闭")
+        XCTAssertTrue(app.buttons["取消"].firstMatch.waitForNonExistence(timeout: 8), "保存后表单应关闭")
         XCTAssertTrue(app.staticTexts["今日安排"].waitForExistence(timeout: 4), "保存后应回到首页")
 
         tabBarButton("订单").tap()
@@ -507,12 +508,13 @@ final class TanjiNativeUITests: XCTestCase {
         // 总价是数字键盘，没有回车：点浮钮收起再去填联系方式。
         app.buttons["keyboard.done"].firstMatch.tap()
         let contact = app.textFields["店长 / 电话"]
-        XCTAssertTrue(contact.waitForExistence(timeout: 4))
+        // 表单是分组列表，屏幕外的行不会实例化：先滚到它出现，再断言在不在。
         var swipes = 0
-        while !contact.isHittable && swipes < 8 {
+        while !(contact.exists && contact.isHittable) && swipes < 8 {
             app.swipeUp()
             swipes += 1
         }
+        XCTAssertTrue(contact.waitForExistence(timeout: 4), "新建表单应有「联系方式」输入框")
         contact.tap()
         contact.typeText("张店长 138-0000-6678\n")
         let save = app.buttons["order.save"].firstMatch
@@ -522,7 +524,7 @@ final class TanjiNativeUITests: XCTestCase {
             swipes += 1
         }
         save.tap()
-        XCTAssertTrue(app.buttons["关闭"].firstMatch.waitForNonExistence(timeout: 8), "保存后表单应关闭")
+        XCTAssertTrue(app.buttons["取消"].firstMatch.waitForNonExistence(timeout: 8), "保存后表单应关闭")
 
         tabBarButton("订单").tap()
         let row = app.buttons.matching(
@@ -654,11 +656,9 @@ final class TanjiNativeUITests: XCTestCase {
         gear.tap()
         let add = app.buttons["account.add"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 6), "设置页应有「添加」账号入口")
-        // 设置页和账号表单各有一个「关闭」：要的是最上面那层（能点到的那个）。
+        // 账号表单换成系统导航栏后，关闭按钮是左上角的「取消」；设置页仍是「关闭」，不会混淆。
         func formClose() -> XCUIElement {
-            app.buttons.matching(NSPredicate(format: "label == %@", "关闭"))
-                .allElementsBoundByIndex.first { $0.isHittable }
-                ?? app.buttons["关闭"].firstMatch
+            app.buttons["取消"].firstMatch
         }
 
         // 什么都没填：直接关闭。新建账号的默认标识色是程序设的，不算改动。

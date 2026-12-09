@@ -2,6 +2,7 @@ import SwiftUI
 
 /// 新建 / 编辑订单表单（传 nil = 新建）。
 ///
+/// 界面层已换成 `FormSheet`（系统导航栏 + 内嵌分组列表），字段、校验与保存流程的口径没变。
 /// 字段与校验口径对应 Web 版 `src/app/order-forms.js`：
 ///   - 金额用字符串输入，保存时按 Web 的 `moneyCents` 规则校验（最多两位小数、定金 ≤ 总价）；
 ///   - 预约时间用 DatePicker，保存成 'YYYY-MM-DDTHH:mm'；
@@ -29,11 +30,9 @@ struct OrderFormView: View {
     @State private var partner = ""
     @State private var location = ""
     @State private var accountId: Int?
-    @State private var accountTouched = false
     @State private var note = ""
     @State private var reviewResult = ""
-    @State private var errorText: String?
-    /// 表单里的确认弹窗：撤销收款（订单 id + 类型）/ 放弃未保存的修改。
+    /// 表单里的弹窗：校验 / 落盘失败提示、撤销收款（订单 id + 类型）/ 放弃未保存的修改。
     /// 同一视图只挂一个 alert，所以统一成一个枚举。
     @State private var formAlert: FormAlert?
     /// 正在落盘：提交按钮点了之后到弹层关掉之前，不再接受第二次点击。
@@ -47,6 +46,9 @@ struct OrderFormView: View {
     private enum FormAlert {
         case revokeReceipt(id: Int, kind: String)
         case discardChanges
+        /// 校验 / 落盘失败的提示文字：保存按钮在导航栏上，用户可能停在表单顶部，
+        /// 页内红字根本看不见，所以改用系统弹窗。
+        case validation(String)
     }
 
     /// 两个金额输入框（焦点用）。
@@ -83,10 +85,8 @@ struct OrderFormView: View {
         _partner = State(initialValue: order?.partner ?? "")
         _location = State(initialValue: order?.location ?? "")
         _accountId = State(initialValue: order?.accountId)
-        _accountTouched = State(initialValue: order != nil)
         _note = State(initialValue: order?.note ?? "")
         _reviewResult = State(initialValue: order?.reviewResult ?? "")
-        _errorText = State(initialValue: nil)
         _initialFingerprint = State(initialValue: OrderFormView.fingerprint(
             store: order?.store ?? "",
             cat: order?.cat ?? "餐饮",
@@ -108,127 +108,101 @@ struct OrderFormView: View {
     }
 
     var body: some View {
-        ZStack {
-            ScreenBackground()
-            PageScroll {
-                VStack(alignment: .leading, spacing: 0) {
-                    header
-                    VStack(alignment: .leading, spacing: 0) {
-                        sectionTitle("去哪拍")
-                        OrderFormRow(label: "品名 / 商家") {
-                            TextField("如：澄川咖啡 · 滨江店", text: $store)
-                                .multilineTextAlignment(.trailing)
-                                .accessibilityIdentifier("order.field.store")
-                        }
-                        OrderFormRow(label: "地点") {
-                            TextField("如：万象城 3 层", text: $location)
-                                .multilineTextAlignment(.trailing)
-                        }
-                        if model.isMultiAccount {
-                            accountRow
-                        }
-                        OrderFormRow(label: "类型") {
-                            Picker("类型", selection: $cat) {
-                                ForEach(categoryOptions, id: \.self) { item in
-                                    Text(item).tag(item)
-                                }
-                            }
-                            .labelsHidden()
-                            .tint(Theme.ink)
-                        }
-
-                        sectionTitle("什么时候 · 怎么结")
-                        appointmentRow
-                        OrderFormRow(label: "结算方式") {
-                            Picker("结算方式", selection: $settleVia) {
-                                Text("私收（微信 / 支付宝 / 银行卡）").tag("private")
-                                Text("抖音商单（平台结算）").tag("douyin")
-                            }
-                            .labelsHidden()
-                            .tint(Theme.ink)
-                        }
-                        providerBlock
-                        OrderFormRow(label: "总价（¥）") {
-                            TextField(model.privacyHidden ? "¥✱✱✱" : "0", text: priceBinding)
-                                .keyboardType(.decimalPad)
-                                .multilineTextAlignment(.trailing)
-                                .disabled(moneyLocked)
-                                .accessibilityIdentifier("order.field.price")
-                                .focused($moneyField, equals: .price)
-                        }
-                        OrderFormRow(label: "定金（¥）") {
-                            TextField(model.privacyHidden ? "¥✱✱✱" : "0 表示未约定定金", text: depositBinding)
-                                .keyboardType(.decimalPad)
-                                .multilineTextAlignment(.trailing)
-                                .disabled(moneyLocked)
-                                .focused($moneyField, equals: .deposit)
-                        }
-                        moneyHelp
-
-                        sectionTitle("交付与其他")
-                        OrderFormRow(label: "组队") {
-                            TextField("出镜搭档；单人可空", text: $partner)
-                                .multilineTextAlignment(.trailing)
-                        }
-                        OrderFormRow(label: "出片要求") {
-                            HStack(spacing: 18) {
-                                OrderCheckOption(title: "正片", isOn: $needMain)
-                                OrderCheckOption(title: "副片", isOn: $needSub)
-                            }
-                        }
-                        if isEditing {
-                            OrderFormRow(label: "送审结果") {
-                                Picker("送审结果", selection: $reviewResult) {
-                                    Text("未送审 / 待审").tag("")
-                                    Text("合格").tag("pass")
-                                    Text("不合格").tag("fail")
-                                }
-                                .labelsHidden()
-                                .tint(Theme.ink)
-                            }
-                        }
-                        OrderFormRow(label: "联系方式") {
-                            TextField("店长 / 电话", text: $contact)
-                                .multilineTextAlignment(.trailing)
-                        }
-                        OrderFormRow(label: "备注", alignTop: true) {
-                            TextField("拍摄要点、机位、交付要求…", text: $note, axis: .vertical)
-                                .accessibilityIdentifier("order.field.note")
-                                .lineLimit(2...5)
-                                .multilineTextAlignment(.leading)
-                        }
-
-                        if isEditing {
-                            receiptSection
-                        }
-
-                        conflictBanner
-                        if let errorText {
-                            Text(errorText)
-                                .font(Theme.body(11.5))
-                                .foregroundStyle(Theme.red)
-                                .lineLimit(3)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.top, 9)
-                        }
-                        PrimaryButton(title: isEditing ? "保存修改" : "保存预约") {
-                            save()
-                        }
-                        .disabled(saving)
-                        .accessibilityIdentifier("order.save")
-                        .padding(.top, 18)
-                    }
-
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 30)
+        FormSheet(title: isEditing ? "编辑订单" : "新建探店预约",
+                  onCancel: { requestClose() },
+                  confirmTitle: "保存",
+                  confirmDisabled: saving,
+                  confirmIdentifier: "order.save",
+                  onConfirm: { save() }) {
+            Section {
+                FormFieldRow("品名 / 商家") {
+                    TextField("如：澄川咖啡 · 滨江店", text: $store)
+                        .multilineTextAlignment(.trailing)
+                        .font(Theme.body(17))
+                        .foregroundStyle(Theme.ink)
+                        .accessibilityIdentifier("order.field.store")
                 }
+                FormFieldRow("地点") {
+                    TextField("如：万象城 3 层", text: $location)
+                        .multilineTextAlignment(.trailing)
+                        .font(Theme.body(17))
+                        .foregroundStyle(Theme.ink)
+                }
+                // 原生 Picker 自带「标签 + 当前值 + 箭头」的行样式，不用再包一层。
+                Picker("类型", selection: $cat) {
+                    ForEach(categoryOptions, id: \.self) { item in
+                        Text(item).tag(item)
+                    }
+                }
+                if model.isMultiAccount {
+                    accountRow
+                }
+                appointmentRow
+                settleViaBlock
+                providerBlock
+                TextField("输入自定义服务商…保存后自动记入预设", text: $providerCustom)
+                    .font(Theme.body(17))
+                    .foregroundStyle(Theme.ink)
+                    .onChange(of: providerCustom) { _, newValue in
+                        if !newValue.isEmpty { provider = "" }
+                    }
+                FormFieldRow("总价（¥）") {
+                    TextField(model.privacyHidden ? "¥✱✱✱" : "0", text: priceBinding)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .font(Theme.body(17))
+                        .foregroundStyle(Theme.ink)
+                        .disabled(moneyLocked)
+                        .accessibilityIdentifier("order.field.price")
+                        .focused($moneyField, equals: .price)
+                }
+                FormFieldRow("定金（¥）") {
+                    TextField(model.privacyHidden ? "¥✱✱✱" : "0 表示未约定定金", text: depositBinding)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .font(Theme.body(17))
+                        .foregroundStyle(Theme.ink)
+                        .disabled(moneyLocked)
+                        .focused($moneyField, equals: .deposit)
+                }
+                conflictRow
+            } footer: {
+                Text(moneyHelpText)
+                    .listRowBackground(Color.clear)
             }
-            .keyboardDoneOverlay(focused: moneyField != nil)
+
+            Section {
+                FormFieldRow("组队") {
+                    TextField("出镜搭档；单人可空", text: $partner)
+                        .multilineTextAlignment(.trailing)
+                        .font(Theme.body(17))
+                        .foregroundStyle(Theme.ink)
+                }
+                Toggle("正片", isOn: $needMain)
+                Toggle("副片", isOn: $needSub)
+                if isEditing {
+                    reviewResultBlock
+                }
+                FormFieldRow("联系方式") {
+                    TextField("店长 / 电话", text: $contact)
+                        .multilineTextAlignment(.trailing)
+                        .font(Theme.body(17))
+                        .foregroundStyle(Theme.ink)
+                }
+                TextField("拍摄要点、机位、交付要求…", text: $note, axis: .vertical)
+                    .lineLimit(3...6)
+                    .accessibilityIdentifier("order.field.note")
+            }
+
+            if isEditing {
+                receiptSection
+            }
         }
-        // 弹层自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住。
+        .keyboardDoneOverlay(focused: moneyField != nil)
+        // 弹层自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住；
+        // 宿主由 FormSheet 挂在 List 上，这里不再重复挂。
         .storageAlertBar()
-        .toastHost()
-        // 有未保存的修改时不让下滑直接关掉：只能点右上角关闭，并且会先确认。
+        // 有未保存的修改时不让下滑直接关掉：只能点左上角取消，并且会先确认。
         .interactiveDismissDisabled(hasUnsavedChanges)
         .alert(formAlertTitle, isPresented: formAlertBinding) {
             // 按钮动作执行时 formAlert 可能已被置空（弹窗先关），
@@ -246,6 +220,8 @@ struct OrderFormView: View {
             case .discardChanges:
                 Button("继续编辑", role: .cancel) {}
                 Button("放弃修改", role: .destructive) { dismiss() }
+            case .validation:
+                Button("好") {}
             case nil:
                 EmptyView()
             }
@@ -255,6 +231,8 @@ struct OrderFormView: View {
                 Text("撤销\(kind)记录并删除对应流水？仅用于纠正错误收款，不表示退款。")
             case .discardChanges:
                 Text("已填的内容不会保存。")
+            case .validation(let message):
+                Text(message)
             case nil:
                 EmptyView()
             }
@@ -269,6 +247,7 @@ struct OrderFormView: View {
         switch formAlert {
         case .revokeReceipt(_, let kind): return "撤销\(kind)记录"
         case .discardChanges: return "放弃未保存的修改？"
+        case .validation: return "请检查一下"
         case nil: return ""
         }
     }
@@ -285,172 +264,121 @@ struct OrderFormView: View {
         }
     }
 
-    // MARK: - 顶栏
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(isEditing ? "编辑订单" : "新建探店预约")
-                    .font(Theme.display(20))
-                    .foregroundStyle(Theme.ink)
-            }
-            Spacer(minLength: 0)
-            IconButton(systemName: "xmark", accessibility: "关闭") {
-                requestClose()
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 8)
-        // 顶栏高度上报给提示条：提示条落在标题下方。
-        .toastTopAnchor()
-    }
-
-    private func sectionTitle(_ text: String) -> some View {
-        HStack(spacing: 8) {
-            Text(text)
-                .font(Theme.body(10, weight: .heavy))
-                .tracking(1.2)
-                .foregroundStyle(Theme.sub)
-            Rectangle()
-                .fill(Theme.line)
-                .frame(height: 1)
-        }
-        .padding(.top, 18)
-        .padding(.bottom, 4)
-    }
-
     // MARK: - 行
 
-    private var appointmentRow: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
-                Text("预约时间")
-                    .font(Theme.body(13, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .frame(width: 76, alignment: .leading)
-                DatePicker("日期", selection: $apptDay, displayedComponents: .date)
-                    .labelsHidden()
-                    .datePickerStyle(.compact)
-                    .tint(Theme.ink)
-                DatePicker("时间", selection: $apptTime, displayedComponents: .hourAndMinute)
-                    .labelsHidden()
-                    .datePickerStyle(.compact)
-                    .tint(Theme.ink)
-            }
-            .padding(.vertical, 6)
-            .frame(minHeight: 56)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(Theme.line).frame(height: 1)
-            }
-            let relative = Format.relativeDayLabel(Format.dayString(apptDay))
-            if !relative.isEmpty {
-                Text(relative)
-                    .font(Theme.body(10.5, weight: .bold))
-                    .foregroundStyle(Theme.brandInk)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4)
-                    .background(Theme.brandSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .padding(.leading, 86)
-                    .padding(.bottom, 4)
-            }
-        }
-    }
-
-    private var providerBlock: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Text("服务商")
-                    .font(Theme.body(13, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                Text("预设点选，或直接输入")
-                    .font(Theme.body(11))
-                    .foregroundStyle(Theme.sub)
-            }
-            .padding(.top, 8)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(model.providerList, id: \.self) { item in
-                        Button {
-                            provider = item
-                            providerCustom = ""
-                        } label: {
-                            Text(item)
-                                .font(Theme.body(11.5, weight: .bold))
-                                .foregroundStyle(provider == item ? Theme.card : Theme.ink2)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 9)
-                                .background(provider == item ? Theme.ink : Theme.card,
-                                            in: Capsule())
-                                .overlay(Capsule().stroke(provider == item ? .clear : Theme.line, lineWidth: 1))
-                        }
-                        .frame(minHeight: 44)
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            .scrollClipDisabled()
-            TextField("输入自定义服务商…保存后自动记入预设", text: $providerCustom)
-                .font(Theme.body(13))
+    /// 结算方式：两个选项直接摆出来单选（文字长，塞进菜单行会被截断），点一下就选中。
+    private var settleViaBlock: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("结算方式")
+                .font(Theme.body(17))
                 .foregroundStyle(Theme.ink)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.line, lineWidth: 1))
-                .onChange(of: providerCustom) { _, newValue in
-                    if !newValue.isEmpty { provider = "" }
+            WrapLayout(spacing: 8, lineSpacing: 8) {
+                ForEach(OrderFormView.settleOptions, id: \.0) { option in
+                    FormChoiceChip(title: option.1, selected: settleVia == option.0) {
+                        settleVia = option.0
+                    }
                 }
+            }
         }
-        .padding(.bottom, 4)
     }
 
-    @ViewBuilder
-    private var accountRow: some View {
-        OrderFormRow(label: "账号归属") {
-            Menu {
-                Button("未指定") {
-                    accountId = nil
-                    accountTouched = true
-                }
-                ForEach(model.accounts) { account in
-                    Button(account.name) {
-                        accountId = account.id
-                        accountTouched = true
-                    }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    if let account = model.account(displayAccountId) {
-                        AccountBadge(account: account)
-                    } else {
-                        Chip(text: "未指定")
-                    }
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(Theme.body(10, weight: .bold))
+    private static let settleOptions: [(String, String)] = [
+        ("private", "私收（微信 / 支付宝 / 银行卡）"),
+        ("douyin", "抖音商单（平台结算）"),
+    ]
+
+    /// 预约时间：标签一行，日期 + 时间两个紧凑选择器一行。
+    /// 「标签 + 两个选择器」塞不进一行（393pt 宽约超 19pt，整行会被居中溢出、和上下行对不齐），
+    /// 所以标签单独一行；相对日期提示放标签行右端，只留「周几 · 几天后」（日期选择器上已有）。
+    private var appointmentRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("预约时间")
+                    .font(Theme.body(17))
+                    .foregroundStyle(Theme.ink)
+                Spacer(minLength: 8)
+                if !appointmentHint.isEmpty {
+                    Text(appointmentHint)
+                        .font(Theme.body(13))
                         .foregroundStyle(Theme.sub)
                 }
             }
+            HStack(spacing: 10) {
+                DatePicker("日期", selection: $apptDay, displayedComponents: .date)
+                    .labelsHidden()
+                    .datePickerStyle(.compact)
+                DatePicker("时间", selection: $apptTime, displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                    .datePickerStyle(.compact)
+            }
         }
     }
 
-    /// 账号行展示用：新建时先显示默认归属，避免一进来就是「未指定」。
-    private var displayAccountId: Int? {
-        if model.isMultiAccount {
-            if accountTouched { return accountId }
-            if let filter = model.accountFilter, model.account(filter) != nil { return filter }
-            return accountId ?? model.accounts.first?.id
-        }
-        return model.accounts.first?.id
+    /// `Format.relativeDayLabel` 给的是「2026-12-18 周五 · 9 天后」，去掉开头的日期，只留「周五 · 9 天后」。
+    private var appointmentHint: String {
+        let label = Format.relativeDayLabel(Format.dayString(apptDay))
+        return label.split(separator: " ", maxSplits: 1).last.map(String.init) ?? ""
     }
 
-    private var moneyHelp: some View {
-        Text(moneyHelpText)
-            .font(Theme.body(11))
-            .foregroundStyle(Theme.sub)
-            .lineLimit(3)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 6)
-            .padding(.bottom, 2)
+    /// 送审结果：三个选项直接摆出来单选，顺序与文案与原菜单一致（仅编辑态显示）。
+    private var reviewResultBlock: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("送审结果")
+                .font(Theme.body(17))
+                .foregroundStyle(Theme.ink)
+            WrapLayout(spacing: 8, lineSpacing: 8) {
+                FormChoiceChip(title: "未送审 / 待审", selected: reviewResult == "") {
+                    reviewResult = ""
+                }
+                FormChoiceChip(title: "合格", selected: reviewResult == "pass") {
+                    reviewResult = "pass"
+                }
+                FormChoiceChip(title: "不合格", selected: reviewResult == "fail") {
+                    reviewResult = "fail"
+                }
+            }
+        }
+    }
+
+    /// 服务商：预设药丸直接摆出来点选，也可以在下一行输入自定义。
+    private var providerBlock: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("服务商")
+                    .font(Theme.body(17))
+                    .foregroundStyle(Theme.ink)
+                Spacer()
+                Text("预设点选，或直接输入")
+                    .font(Theme.body(15))
+                    .foregroundStyle(Theme.sub)
+            }
+            WrapLayout(spacing: 8, lineSpacing: 8) {
+                ForEach(model.providerList, id: \.self) { item in
+                    // 用 resolvedProvider 对齐：新单的 provider 是空串，保存时会回落「直客」，
+                    // 高亮也要跟保存口径一致，否则默认值看起来没选中。
+                    FormChoiceChip(title: item, selected: resolvedProvider == item) {
+                        provider = item
+                        providerCustom = ""
+                    }
+                }
+            }
+        }
+    }
+
+    /// 账号归属：直接摆出来单选，点一下就选中，不用先点开菜单；选项只有已有账号，没有「未指定」。
+    private var accountRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("账号归属")
+                .font(Theme.body(17))
+                .foregroundStyle(Theme.ink)
+            WrapLayout(spacing: 8, lineSpacing: 8) {
+                ForEach(model.accounts) { account in
+                    AccountPickChip(account: account, selected: account.id == resolvedAccountId) {
+                        accountId = account.id
+                    }
+                }
+            }
+        }
     }
 
     /// 隐私模式下不显示金额原文（与 Web 编辑表单一致：留空 + 占位符，取值回落到原值）。
@@ -482,23 +410,17 @@ struct OrderFormView: View {
     }
 
     /// 收款记录：撤销 / 补记（对应 Web 编辑表单的 e-payments 区块）。
-    @ViewBuilder
     private var receiptSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("收款记录 · 可撤销 / 补记")
+        Section {
             if let order = currentOrder {
-                let deposits = Logic.unDep(order, payments: model.payments)
-                let finals = Logic.unFin(order, payments: model.payments)
-                HStack(spacing: 9) {
-                    receiptButton(kind: "定金", due: deposits)
-                    receiptButton(kind: "尾款", due: finals)
-                }
-                Text("补记前请先保存修改。撤销仅用于纠正错误收款，会同时移除对应流水。")
-                    .font(Theme.body(10.5))
-                    .foregroundStyle(Theme.sub)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
+                receiptButton(kind: "定金", due: Logic.unDep(order, payments: model.payments))
+                receiptButton(kind: "尾款", due: Logic.unFin(order, payments: model.payments))
             }
+        } header: {
+            Text("收款记录")
+        } footer: {
+            Text("补记前请先保存修改。撤销仅用于纠正错误收款，会同时移除对应流水。")
+                .listRowBackground(Color.clear)
         }
     }
 
@@ -507,7 +429,7 @@ struct OrderFormView: View {
         // 没收齐也留有收款痕迹（分两次收的尾款记了第一笔）时同样要能撤销，否则记错了改不回来。
         let revocable = currentOrder.map { Logic.hasAnyReceiptOfKind($0, kind: kind, payments: model.payments) } ?? false
         let title = revocable ? "撤销\(kind)记录" : "补记\(kind)已收"
-        let tint: Color = revocable ? Theme.sub : (kind == "定金" ? Theme.blue : Theme.green)
+        let tint: Color = revocable ? Theme.red : Theme.ink
         return Button {
             guard let order = currentOrder else { return }
             if revocable {
@@ -525,15 +447,12 @@ struct OrderFormView: View {
                 }
             }
         } label: {
+            // 撑满整行：列表行里的按钮整行都可点，跟系统表单的行口径一致。
             Text(title)
-                .font(Theme.body(12.5, weight: .bold))
+                .font(Theme.body(17))
                 .foregroundStyle(tint)
-                .frame(maxWidth: .infinity)
-                .frame(minHeight: 44)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.line, lineWidth: 1))
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.plain)
         .disabled(due <= 0 && !revocable)
         .opacity(due <= 0 && !revocable ? 0.45 : 1)
     }
@@ -560,39 +479,35 @@ struct OrderFormView: View {
 
     // MARK: - 排期冲突（只提示，不拦截保存）
 
-    private var conflictBanner: some View {
+    /// 有冲突时占第一组最后一行（紧跟「定金」）：打开表单第一屏就能看到，
+    /// 又紧挨着预约时间那一组；行底色用暖橙，和普通行区分开。
+    @ViewBuilder
+    private var conflictRow: some View {
         let overlap = Logic.apptOverlap(orders: model.orders,
                                         date: Format.dayString(apptDay),
                                         time: appointmentTimeText,
                                         excludeId: order?.id)
         let list = overlap.overlap.isEmpty ? overlap.same : overlap.overlap
-        return Group {
-            if list.isEmpty {
-                EmptyView()
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(overlap.overlap.isEmpty
-                         ? "当天已有 \(overlap.same.count) 个排期:"
-                         : "该时段已有排期(前后 2 小时内):")
-                        .font(Theme.body(11.5, weight: .bold))
-                    ForEach(list, id: \.id) { other in
-                        Text("· \(Format.fmtHM(other.appt)) 「\(other.store)」" + conflictPlace(other))
-                            .font(Theme.body(11.5))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if !overlap.overlap.isEmpty {
-                        Text("不影响保存——可找人代拍或错峰。")
-                            .font(Theme.body(11.5, weight: .semibold))
-                    }
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(overlap.overlap.isEmpty
+                     ? "当天已有 \(overlap.same.count) 个排期:"
+                     : "该时段已有排期(前后 2 小时内):")
+                    .font(Theme.body(15, weight: .semibold))
+                ForEach(list, id: \.id) { other in
+                    Text("· \(Format.fmtHM(other.appt)) 「\(other.store)」" + conflictPlace(other))
+                        .font(Theme.body(15))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .foregroundStyle(Theme.orange)
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.orangeSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Theme.orange.opacity(0.14), lineWidth: 1))
-                .padding(.top, 13)
+                if !overlap.overlap.isEmpty {
+                    Text("不影响保存——可找人代拍或错峰。")
+                        .font(Theme.body(13, weight: .semibold))
+                }
             }
+            .foregroundStyle(Theme.orange)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .listRowBackground(Theme.orangeSoft)
         }
     }
 
@@ -720,7 +635,7 @@ struct OrderFormView: View {
     }
 
     private func fail(_ message: String) {
-        errorText = message
+        formAlert = .validation(message)
     }
 
     // MARK: - 派生
@@ -749,15 +664,16 @@ struct OrderFormView: View {
         return picked.isEmpty ? "直客" : picked
     }
 
-    /// 账号归属：多账号可选（含「未指定」）；单账号自动归属；无账号则未指定。
+    /// 账号归属：表单里只能在已有账号里单选，保存时一定落在某个账号上。
     ///
-    /// 新建单默认落在当前账号筛选上（与 Web 版 openNew 的默认口径一致），
-    /// 筛选无效时回落到首个账号；用户显式选过「未指定」后不再被兜底。
+    /// 编辑时沿用订单原来的账号（那个账号已被删除时回落到默认账号）；
+    /// 新建单默认落在当前账号筛选上（与 Web 版 openNew 的默认口径一致），其次首个账号。
+    /// 单账号时不显示选择行，自动归属唯一的账号；没有账号则不归属。
     private var resolvedAccountId: Int? {
         if model.isMultiAccount {
-            if accountTouched { return accountId }
+            if let accountId, model.account(accountId) != nil { return accountId }
             if let filter = model.accountFilter, model.account(filter) != nil { return filter }
-            return accountId ?? model.accounts.first?.id
+            return model.accounts.first?.id
         }
         return model.accounts.first?.id
     }
@@ -836,52 +752,38 @@ struct OrderFormView: View {
     }
 }
 
-// MARK: - 表单行
+// MARK: - 账号单选药丸
 
-/// 表单行：左标签右输入（对应 Web 版 .frow）。
-private struct OrderFormRow<Content: View>: View {
-    let label: String
-    var alignTop: Bool = false
-    @ViewBuilder var content: Content
+/// 账号单选药丸：头像 + 昵称，系统按钮样式，和服务商预设的 `FormChoiceChip` 同一套口径。
+private struct AccountPickChip: View {
+    let account: Account
+    let selected: Bool
+    let action: () -> Void
 
     var body: some View {
-        HStack(alignment: alignTop ? .top : .center, spacing: 10) {
-            Text(label)
-                .font(Theme.body(13, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .frame(width: 76, alignment: .leading)
-                .padding(.top, alignTop ? 8 : 0)
-            content
-        }
-        .padding(.vertical, 6)
-        // 撑满行宽：Picker 这类不贪婪的内容会让 HStack 只占固有宽度，
-        // 底部分隔线就跟着只画半截。
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.line).frame(height: 1)
+        if selected {
+            chip
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.ink)
+        } else {
+            chip
+                .buttonStyle(.bordered)
+                .tint(Theme.ink2)
         }
     }
-}
 
-/// 复选项（对应 Web 版 .check-opt）。
-private struct OrderCheckOption: View {
-    let title: String
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Button {
-            isOn.toggle()
-        } label: {
-            HStack(spacing: 7) {
-                Image(systemName: isOn ? "checkmark.square.fill" : "square")
-                    .font(Theme.body(15))
-                    .foregroundStyle(isOn ? Theme.brand : Theme.sub)
-                Text(title)
-                    .font(Theme.body(14))
-                    .foregroundStyle(Theme.ink)
+    private var chip: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                AccountMark(account: account, side: 20, fontSize: 11)
+                // 昵称设上限：流式布局按理想宽度排，名字太长会把这一行撑出去。
+                Text(account.name)
+                    .font(Theme.body(15, weight: .semibold))
+                    .lineLimit(1)
+                    .frame(maxWidth: 132)
             }
-            .frame(minHeight: 44)
         }
-        .buttonStyle(.plain)
+        .accessibilityLabel("账号 \(account.name)")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }

@@ -129,7 +129,8 @@ struct AssignAccountView: View {
             .padding(.top, 18)
             if unassigned.isEmpty {
                 EmptyState(title: "没有未指定的订单",
-                           subtitle: "所有订单都已经挂上账号了")
+                           subtitle: "所有订单都已经挂上账号了",
+                           systemImage: "checkmark.circle")
             } else {
                 ForEach(unassigned) { order in
                     orderRow(order)
@@ -173,7 +174,7 @@ struct AssignAccountView: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityLabel("\(order.store)，\(order.cat)，预约 \(Format.fmtDT(order.appt))")
         .accessibilityValue(on ? "已选中" : "未选中")
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -241,7 +242,7 @@ struct AssignAccountView: View {
             .contentShape(Rectangle())
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityLabel("\(account.name)，\(count) 单")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

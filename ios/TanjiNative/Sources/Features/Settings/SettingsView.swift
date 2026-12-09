@@ -141,7 +141,7 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.brandInk)
                 }
                 .frame(minHeight: 44)
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityIdentifier("account.add")
             }
             CardBox(padding: 2) {
@@ -161,7 +161,7 @@ struct SettingsView: View {
                                            trailing: { SettingsChevron() })
                         }
                         .frame(minHeight: 44)
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                     } else {
                         ForEach(Array(model.accounts.enumerated()), id: \.element.id) { index, account in
                             accountRow(account, showsDivider: index < model.accounts.count - 1)
@@ -200,7 +200,7 @@ struct SettingsView: View {
                 .contentShape(Rectangle())
             }
             .frame(minHeight: 44)
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityIdentifier("account.row.\(account.id)")
             Button {
                 copyAccount(account)
@@ -213,7 +213,7 @@ struct SettingsView: View {
                     .background(Theme.brandSoft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
             .frame(minHeight: 44)
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
         }
         .padding(.vertical, 13)
         .padding(.horizontal, 13)
@@ -261,7 +261,7 @@ struct SettingsView: View {
                     .background(Theme.brandSoft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
             .frame(minHeight: 44)
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
         }
         .padding(.vertical, 13)
         .padding(.horizontal, 13)
@@ -318,7 +318,7 @@ struct SettingsView: View {
                            trailing: { SettingsChevron() })
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 
     /// 数据结构说明：看一眼本机 SQLite 的表结构（对应 Web 版 `sheet-schema`）。
@@ -337,7 +337,7 @@ struct SettingsView: View {
                            trailing: { SettingsChevron() })
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 
     /// 恢复替换前的数据：撤回最近一次导入或清空。
@@ -359,7 +359,7 @@ struct SettingsView: View {
                            trailing: { SettingsChevron() })
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         // 没有恢复点时点进去只是一个空的确认框：入口直接置灰，原因写在副标题里。
         .disabled(!available)
         .opacity(available ? 1 : 0.45)
@@ -382,7 +382,7 @@ struct SettingsView: View {
                            trailing: { SettingsChevron() })
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         // 和上一行同口径：没有恢复点就置灰，别一行灰一行亮。
         .disabled(!available)
         .opacity(available ? 1 : 0.45)
@@ -430,11 +430,12 @@ struct SettingsView: View {
                                                             ink: Theme.brandInk)
                                        },
                                        trailing: {
-                                           SettingsTagBadge(text: model.privacyHidden ? "已开启" : "已关闭")
+                                           SettingsTagBadge(text: model.privacyHidden ? "已开启" : "已关闭",
+                                                           off: !model.privacyHidden)
                                        })
                     }
                     .frame(minHeight: 44)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
 
                     thresholdRow
 
@@ -468,12 +469,13 @@ struct SettingsView: View {
                                            if notifyBlocked {
                                                SettingsTagBadge(text: "未生效", warning: true)
                                            } else {
-                                               SettingsTagBadge(text: model.data.notifyEnabled ? "已开启" : "已关闭")
+                                               SettingsTagBadge(text: model.data.notifyEnabled ? "已开启" : "已关闭",
+                                                               off: !model.data.notifyEnabled)
                                            }
                                        })
                     }
                     .frame(minHeight: 44)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                 }
             }
         }
@@ -522,7 +524,7 @@ struct SettingsView: View {
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 
     /// 阈值按 7 / 15 / 30 / 45 逐档步进。
@@ -691,7 +693,7 @@ struct SettingsView: View {
                                    trailing: { SettingsChevron() })
                 }
                 .frame(minHeight: 44)
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
             }
         }
     }
@@ -717,7 +719,7 @@ struct SettingsView: View {
                                    trailing: { SettingsChevron() })
                 }
                 .frame(minHeight: 44)
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
             }
         }
     }
@@ -937,17 +939,30 @@ struct SettingsChevron: View {
 /// 菜单行右侧的状态标签（对应 Web 版 .tag-badge）。
 struct SettingsTagBadge: View {
     let text: String
+    /// 关着的状态：用中性灰。「已开启」「已关闭」原先同为蓝色，只差两个字，扫一眼分不出哪一行是关的。
+    var off = false
     /// 警示色：开关开着、但实际上没生效的时候用。
     var warning = false
+
+    private var ink: Color {
+        if warning { return Theme.orange }
+        if off { return Theme.sub }
+        return Theme.blue
+    }
+
+    private var background: Color {
+        if warning { return Theme.orangeSoft }
+        if off { return Theme.paperDeep }
+        return Theme.blueSoft
+    }
 
     var body: some View {
         Text(text)
             .font(Theme.body(9.5, weight: .heavy))
-            .foregroundStyle(warning ? Theme.orange : Theme.blue)
+            .foregroundStyle(ink)
             .padding(.horizontal, 7)
             .padding(.vertical, 4)
-            .background(warning ? Theme.orangeSoft : Theme.blueSoft,
-                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(background, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 }
 

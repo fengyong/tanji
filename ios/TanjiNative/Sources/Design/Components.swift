@@ -163,7 +163,7 @@ struct AccountFilterBar: View {
                 .overlay(Capsule().stroke(on ? .clear : Theme.line, lineWidth: 1))
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 }
 
@@ -321,6 +321,24 @@ struct GhostButton: View {
     }
 }
 
+/// 自绘按钮的按压态。
+///
+/// `.plain` 按下时画面没有任何变化：点列表行、日历格、行内小按钮，要等弹层或提示条
+/// 出来才有反应，手指上得不到「点到了」的确认。这里按下时轻微缩小并变淡，松手回弹。
+/// 只在按压期间生效，静止时的版面、配色、可访问性标签都不受影响。
+struct PressableButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.72 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PressableButtonStyle {
+    static var pressable: PressableButtonStyle { PressableButtonStyle() }
+}
+
 /// 图标按钮（内容区用；工具栏请直接用 `Button` + `Image`）。
 struct IconButton: View {
     let systemName: String
@@ -339,7 +357,7 @@ struct IconButton: View {
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
                     .stroke(active ? .clear : Theme.line, lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityLabel(accessibility)
     }
 }
@@ -416,19 +434,7 @@ struct AccountBadge: View {
             let swatch = AccountPalette.swatch(account.color)
             let side: CGFloat = compact ? 22 : 20
             HStack(spacing: 5) {
-                if let avatar = account.avatar, let image = ImageTools.image(fromDataURL: avatar) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: side, height: side)
-                        .clipShape(Circle())
-                } else {
-                    Text(String(account.name.prefix(1)))
-                        .font(Theme.body(compact ? 12 : 11, weight: .bold))
-                        .foregroundStyle(swatch.ink)
-                        .frame(width: side, height: side)
-                        .background(swatch.background, in: Circle())
-                }
+                AccountMark(account: account, side: side, fontSize: compact ? 12 : 11)
                 Text(account.name.count <= nameLimit
                      ? account.name
                      : String(account.name.prefix(nameLimit)) + "…")
@@ -448,14 +454,42 @@ struct AccountBadge: View {
     }
 }
 
+/// 账号标识前面的头像圆点：有头像用图，没有就取昵称首字垫标识色。
+/// 标签（`AccountBadge`）和表单里的账号单选共用，头像的画法只写一处。
+struct AccountMark: View {
+    let account: Account
+    var side: CGFloat = 20
+    var fontSize: CGFloat = 11
+
+    var body: some View {
+        let swatch = AccountPalette.swatch(account.color)
+        if let avatar = account.avatar, let image = ImageTools.image(fromDataURL: avatar) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: side, height: side)
+                .clipShape(Circle())
+        } else {
+            Text(String(account.name.prefix(1)))
+                .font(Theme.body(fontSize, weight: .bold))
+                .foregroundStyle(swatch.ink)
+                .frame(width: side, height: side)
+                .background(swatch.background, in: Circle())
+        }
+    }
+}
+
 /// 空状态：用系统的 `ContentUnavailableView`，它自带图标位与动效。
 struct EmptyState: View {
     let title: String
     var subtitle: String?
+    /// 图标跟着场景走（没拍摄安排 = 相机、没待收款 = 钞票）：空白首页会连着出现两三块空状态，
+    /// 都用同一个收纳盒，只看图标分不出哪块是哪一栏。
+    var systemImage: String = "tray"
 
     var body: some View {
         ContentUnavailableView {
-            Label(title, systemImage: "tray")
+            Label(title, systemImage: systemImage)
         } description: {
             if let subtitle {
                 Text(subtitle)
@@ -468,7 +502,10 @@ struct EmptyState: View {
 // MARK: - 订单行
 
 /// 订单列表行（订单页 / 收款页 / 搜索结果共用）。
-struct OrderRow: View {
+///
+/// 脚注行右侧可以带一句收款摘要（「待收 ¥x」/「已结清」）：没有推进按钮的卡片把它收进
+/// 脚注行，不必为了这一句再单空出一行。
+struct OrderRow<ExtraChips: View>: View {
     let order: Order
     var account: Account?
     var work: String = ""
@@ -476,45 +513,71 @@ struct OrderRow: View {
     var price: Double = 0
     var masked: Bool = false
     var footnote: String?
+    /// 脚注行右侧的收款摘要；nil = 不显示。
+    var owedText: String?
+    var owedColor: Color = Theme.sub
+    /// 底部内边距：外层还要接行内按钮时调小，避免「待收 + 按钮」那一行上方空隙过大。
+    var bottomPadding: CGFloat = 14
+    /// 追加进标签堆的状态标签（服务商、欠款天数、已设提醒），排不下时跟着一起折行。
+    @ViewBuilder var extraChips: ExtraChips
     var onTap: () -> Void
 
     var body: some View {
         Button(action: onTap) {
-            HStack(spacing: 11) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(order.store)
-                        .font(Theme.body(15, weight: .bold))
-                        .foregroundStyle(Theme.ink)
-                        .lineLimit(1)
-                    WrapLayout(spacing: 6, lineSpacing: 6) {
-                        // 账号标签带昵称，放在标签堆里而不是行首：行首会挤掉店名的宽度。
-                        if let account {
-                            AccountBadge(account: account, compact: true)
-                        }
-                        if !work.isEmpty { Chip.work(work) }
-                        if !pay.isEmpty { Chip.pay(pay) }
-                        Chip(text: order.cat)
-                    }
-                    if let footnote {
-                        Text(footnote)
-                            .font(Theme.body(11.5))
-                            .foregroundStyle(Theme.sub)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 11) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(order.store)
+                            .font(Theme.body(15, weight: .bold))
+                            .foregroundStyle(Theme.ink)
                             .lineLimit(1)
+                        WrapLayout(spacing: 6, lineSpacing: 6) {
+                            // 账号标签带昵称，放在标签堆里而不是行首：行首会挤掉店名的宽度。
+                            if let account {
+                                AccountBadge(account: account, compact: true)
+                            }
+                            if !work.isEmpty { Chip.work(work) }
+                            if !pay.isEmpty { Chip.pay(pay) }
+                            Chip(text: order.cat)
+                            extraChips
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    VStack(alignment: .trailing, spacing: 3) {
+                        MoneyText(value: price, masked: masked, font: Theme.body(15, weight: .heavy))
+                        Text("总价")
+                            .font(Theme.body(10.5))
+                            .foregroundStyle(Theme.sub)
                     }
                 }
-                Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 3) {
-                    MoneyText(value: price, masked: masked, font: Theme.body(15, weight: .heavy))
-                    Text("总价")
-                        .font(Theme.body(10.5))
-                        .foregroundStyle(Theme.sub)
+                if footnote != nil || owedText != nil {
+                    HStack(spacing: 6) {
+                        if let footnote {
+                            Text(footnote)
+                                .font(Theme.body(11.5))
+                                .foregroundStyle(Theme.sub)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 6)
+                        if let owedText {
+                            // 摘要不能被挤成省略号：真要让位的应该是前面的脚注。
+                            Text(owedText)
+                                .font(Theme.body(11.5, weight: .semibold))
+                                .foregroundStyle(owedColor)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .layoutPriority(1)
+                        }
+                    }
+                    .padding(.top, 4)
                 }
             }
-            .padding(.vertical, 14)
+            .padding(.top, 14)
+            .padding(.bottom, bottomPadding)
             .contentShape(Rectangle())
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         // 稳定的可访问性标识：订单行按 id 命名，UI 测试与辅助功能都能精确定位到某一行。
         .accessibilityIdentifier("order.row.\(order.id)")
     }
@@ -568,7 +631,7 @@ struct CompactOrderRow: View {
             .contentShape(Rectangle())
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 }
 
@@ -595,9 +658,10 @@ extension View {
 
 /// 键盘上方的「完成」浮钮。
 ///
-/// 没用系统的键盘工具条（`ToolbarItem(placement: .keyboard)`）：iOS 27 上它只在
-/// `NavigationStack` 里的输入框上渲染，而表单弹层没有导航栈——实测把弹层包进去
-/// 会让弹层撑成全屏高度。输入框底层也不是 `UITextField`（iOS 27 实测），挂不了附件栏。
+/// 没用系统的键盘工具条（`ToolbarItem(placement: .keyboard)`）：表单弹层原先没有导航栈时
+/// 它根本不渲染（iOS 27 实测）。现在表单都包在 `FormSheet` 的 `NavigationStack` 里，
+/// 但系统工具条在这批输入框上好不好用没有重新验证，输入框底层也不是 `UITextField`（iOS 27 实测），
+/// 挂不了附件栏，所以各处统一用这个浮钮，不单独给表单换。
 struct KeyboardDoneButton: View {
     /// 浮钮底部离键盘的距离。
     static let bottomPadding: CGFloat = 10
@@ -618,7 +682,7 @@ struct KeyboardDoneButton: View {
                 .padding(.vertical, 11)
                 .keyboardDoneSurface()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityIdentifier("keyboard.done")
     }
 }

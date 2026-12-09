@@ -24,59 +24,60 @@ struct RemindLogView: View {
     private static let quickReplies = ["说这周给", "说月底统一结", "财务走流程", "没回复/不接", "已转对公", "说拍完再结"]
 
     var body: some View {
-        ZStack {
-            ScreenBackground()
-            PageScroll {
-                VStack(alignment: .leading, spacing: 0) {
-                    PaySheetHeader(title: "记一次催收跟进") {
-                        dismiss()
+        FormSheet(title: "记一次催收跟进",
+                  onCancel: { dismiss() },
+                  confirmTitle: "记下",
+                  confirmDisabled: saving,
+                  confirmIdentifier: "remind.save",
+                  onConfirm: { save() }) {
+            summarySection
+            inputSection
+        }
+        // 弹层自己的提示条宿主：由 FormSheet 挂在 List 上，这里不再重复挂。
+        .storageAlertBar()
+    }
+
+    // MARK: - 分组
+
+    /// 「哪一单」说明行。
+    private var summarySection: some View {
+        Section {
+            summary
+                .padding(.vertical, 4)
+        }
+    }
+
+    /// 快速记录 + 对方答复；口径说明放分组页脚，不另写小标题。
+    private var inputSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("快速记录")
+                    .font(Theme.body(17))
+                    .foregroundStyle(Theme.ink)
+                WrapLayout(spacing: 8, lineSpacing: 8) {
+                    ForEach(Self.quickReplies, id: \.self) { item in
+                        FormChoiceChip(title: item, selected: note == item) {
+                            note = item
+                        }
                     }
-
-                    summary
-                        .padding(.horizontal, 20)
-
-                    quickSection
-                        .padding(.horizontal, 20)
-                        .disabled(saving || submission.hasSubmitted)
-
-                    PayFormRow(label: "对方答复") {
-                        TextField("如：财务走流程，15 号打款", text: $note)
-                            .disabled(saving || submission.hasSubmitted)
-                            .accessibilityIdentifier("remind.note")
-                            .multilineTextAlignment(.trailing)
-                            .font(Theme.body(14))
-                            .foregroundStyle(Theme.ink)
-                            .onChange(of: note) { _, newValue in
-                                if newValue.count > 200 {
-                                    note = String(newValue.prefix(200))
-                                }
-                            }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 9)
-
-                    Text("只记「什么时候问的、对方怎么答」，不含金额。想几天后再提醒，记完可用详情页的 1 / 3 / 7 天按钮。")
-                        .font(Theme.body(10.5))
-                        .foregroundStyle(Theme.sub)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 20)
-                        .padding(.top, 11)
-
-                    PrimaryButton(title: "记下这次跟进") {
-                        save()
-                    }
-                    .disabled(saving)
-                    .accessibilityIdentifier("remind.save")
-
-                    .padding(.horizontal, 20)
-                    .padding(.top, 18)
-                    .padding(.bottom, 30)
                 }
             }
+            .disabled(saving || submission.hasSubmitted)
+            TextField("如：财务走流程，15 号打款", text: $note, axis: .vertical)
+                .lineLimit(2...4)
+                .font(Theme.body(17))
+                .foregroundStyle(Theme.ink)
+                .accessibilityIdentifier("remind.note")
+                .disabled(saving || submission.hasSubmitted)
+                .onChange(of: note) { _, newValue in
+                    if newValue.count > 200 {
+                        note = String(newValue.prefix(200))
+                    }
+                }
+        } footer: {
+            Text("只记「什么时候问的、对方怎么答」，不含金额。想几天后再提醒，记完可用详情页的 1 / 3 / 7 天按钮。")
+                .listRowBackground(Color.clear)
         }
-        // 弹层自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住。
-        .storageAlertBar()
-        .toastHost()
     }
 
     // MARK: - 说明行
@@ -113,36 +114,6 @@ struct RemindLogView: View {
         if shot.isEmpty { return "未拍摄 · 尚未起算账期" }
         let days = Logic.overdueDays(order, payments: model.payments)
         return "欠款 \(days) 天"
-    }
-
-    // MARK: - 快速记录
-
-    private var quickSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("快速记录")
-                .font(Theme.body(10, weight: .heavy))
-                .tracking(1.3)
-                .foregroundStyle(Theme.sub)
-                .padding(.bottom, 8)
-            PayFlowLayout(spacing: 8) {
-                ForEach(Self.quickReplies, id: \.self) { item in
-                    Button {
-                        note = item
-                    } label: {
-                        Text(item)
-                            .font(Theme.body(11.5, weight: .bold))
-                            .foregroundStyle(note == item ? Theme.card : Theme.ink2)
-                            .padding(.horizontal, 15)
-                            .padding(.vertical, 10)
-                            .background(note == item ? Theme.ink : Theme.card, in: Capsule())
-                            .overlay(Capsule().stroke(note == item ? .clear : Theme.line, lineWidth: 1))
-                    }
-                    .frame(minHeight: 44)
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .padding(.top, 16)
     }
 
     // MARK: - 保存

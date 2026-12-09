@@ -118,7 +118,7 @@ struct StatsView: View {
                                     .foregroundStyle(Theme.sub)
                             }
                             if channelBreakdown.isEmpty {
-                                EmptyState(title: "该区间暂无收款")
+                                EmptyState(title: "该区间暂无收款", systemImage: "banknote")
                             } else {
                                 ForEach(channelBreakdown, id: \.method) { item in
                                     channelRow(item)

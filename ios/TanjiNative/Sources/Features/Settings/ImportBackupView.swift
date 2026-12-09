@@ -188,7 +188,7 @@ struct BackupExportMenu: View {
                            })
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         // 稳定的可访问性标识：按钮的可访问性标签是「标题 + 副标题」的拼接串，
         // 靠标识定位比靠文案稳（UI 测试、辅助功能都用得上）。
         .accessibilityIdentifier("export.\(kind.identifier)")

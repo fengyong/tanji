@@ -176,10 +176,14 @@ struct PayView: View {
     /// 两个快捷筛选：待催收 / 已设提醒（对应 Web 版 .chips 里的 fchip）。
     private var bucketChips: some View {
         HStack(spacing: 8) {
-            PayFilterChip(title: "待催收 \(overdueOrders.count)", on: model.payBucket == "over") {
+            PayFilterChip(title: "待催收 \(overdueOrders.count)",
+                         on: model.payBucket == "over",
+                         empty: overdueOrders.isEmpty) {
                 model.payBucket = "over"
             }
-            PayFilterChip(title: "已设提醒 \(snoozedCount)", on: model.payBucket == "snoozed") {
+            PayFilterChip(title: "已设提醒 \(snoozedCount)",
+                         on: model.payBucket == "snoozed",
+                         empty: snoozedCount == 0) {
                 model.payBucket = "snoozed"
             }
             Spacer(minLength: 0)
@@ -229,7 +233,8 @@ struct PayView: View {
         CardBox {
             if visibleOrders.isEmpty {
                 EmptyState(title: "这个区间暂无待收款",
-                           subtitle: "换个分桶看看，或去订单页补录收款")
+                           subtitle: "换个分桶看看，或去订单页补录收款",
+                           systemImage: "banknote")
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(visibleOrders.enumerated()), id: \.element.id) { index, order in
@@ -255,7 +260,7 @@ struct PayView: View {
             SectionTitle("最近收款")
             CardBox {
                 if recentPayments.isEmpty {
-                    EmptyState(title: "暂无收款记录")
+                    EmptyState(title: "暂无收款记录", systemImage: "clock")
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(recentPayments.enumerated()), id: \.element.id) { index, payment in
@@ -535,7 +540,7 @@ private struct PayOrderCard: View {
                     .contentShape(Rectangle())
                 }
                 .frame(minHeight: 44)
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
 
                 VStack(alignment: .trailing, spacing: 7) {
                     MoneyText(value: due.amount, masked: masked, font: Theme.body(15, weight: .heavy))
@@ -573,7 +578,7 @@ private struct PayOrderCard: View {
                         .background(Theme.brandSoft, in: Capsule())
                 }
                 .frame(minHeight: 44)
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
             }
         }
         .padding(.vertical, 14)
@@ -598,7 +603,7 @@ private struct PayCollectButton: View {
                 .background(Theme.greenSoft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityIdentifier(identifier)
     }
 }
@@ -607,20 +612,26 @@ private struct PayCollectButton: View {
 private struct PayFilterChip: View {
     let title: String
     let on: Bool
+    /// 这一档里一条都没有：退成浅色，别和有单的筛选项一样抢眼。
+    var empty = false
     let action: () -> Void
+
+    private var isDimmed: Bool { empty && !on }
 
     var body: some View {
         Button(action: action) {
             Text(title)
                 .font(Theme.body(11.5, weight: .bold))
-                .foregroundStyle(on ? Theme.card : Theme.ink2)
+                .foregroundStyle(on ? Theme.card : (isDimmed ? Theme.sub : Theme.ink2))
                 .padding(.horizontal, 15)
                 .padding(.vertical, 10)
-                .background(on ? Theme.ink : Theme.card, in: Capsule())
-                .overlay(Capsule().stroke(on ? .clear : Theme.line, lineWidth: 1))
+                .background(on ? Theme.ink : (isDimmed ? Theme.paperDeep.opacity(0.55) : Theme.card),
+                            in: Capsule())
+                .overlay(Capsule().stroke(on ? .clear : (isDimmed ? Theme.line.opacity(0.6) : Theme.line),
+                                          lineWidth: 1))
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 }
 
@@ -674,50 +685,5 @@ struct PayFlowLayout: Layout {
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
         }
-    }
-}
-
-/// 表单行：左标签右内容（对应 Web 版 .frow）。
-struct PayFormRow<Content: View>: View {
-    let label: String
-    var alignTop: Bool = false
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        HStack(alignment: alignTop ? .top : .center, spacing: 10) {
-            Text(label)
-                .font(Theme.body(13, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .frame(width: 76, alignment: .leading)
-                .padding(.top, alignTop ? 8 : 0)
-            content
-                .frame(maxWidth: .infinity, alignment: alignTop ? .leading : .trailing)
-        }
-        .padding(.vertical, 6)
-        .frame(minHeight: 56)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.line).frame(height: 1)
-        }
-    }
-}
-
-/// 弹层头部：标题 + 关闭（对应 Web 版 .sheet-head）。
-struct PaySheetHeader: View {
-    let title: String
-    let onClose: () -> Void
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Text(title)
-                .font(Theme.display(20))
-                .foregroundStyle(Theme.ink)
-            Spacer(minLength: 0)
-            IconButton(systemName: "xmark", accessibility: "关闭", action: onClose)
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 8)
-        // 顶栏高度上报给提示条：提示条落在标题下方。
-        .toastTopAnchor()
     }
 }

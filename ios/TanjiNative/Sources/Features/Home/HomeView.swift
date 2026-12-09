@@ -279,7 +279,7 @@ struct HomeView: View {
                               + " · 点击进入催收清单")
             }
             .frame(minHeight: 44)
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
         } else if !overdueAll.isEmpty {
             Button {
                 gotoCollect()
@@ -290,7 +290,7 @@ struct HomeView: View {
                           subtitle: "最早 \(Format.fmtD(nextRemindAt)) 再提醒 · 点击查看清单")
             }
             .frame(minHeight: 44)
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
         } else {
             AlertCard(tone: .calm,
                       icon: "checkmark",
@@ -314,7 +314,8 @@ struct HomeView: View {
             CardBox {
                 if todays.isEmpty {
                     EmptyState(title: "今天暂无拍摄安排",
-                               subtitle: "去行程页看看接下来的档期")
+                               subtitle: "去行程页看看接下来的档期",
+                               systemImage: "camera")
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(todays.enumerated()), id: \.element.id) { index, order in
@@ -343,7 +344,7 @@ struct HomeView: View {
             }
             CardBox {
                 if sendingOrders.isEmpty {
-                    EmptyState(title: "待发片已清空，做得漂亮。")
+                    EmptyState(title: "待发片已清空，做得漂亮。", systemImage: "paperplane")
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(sendingOrders.prefix(4).enumerated()), id: \.element.id) { index, order in
@@ -375,7 +376,7 @@ struct HomeView: View {
                                 .contentShape(Rectangle())
                             }
                             .frame(minHeight: 44)
-                            .buttonStyle(.plain)
+                            .buttonStyle(.pressable)
                         }
                     }
                 }
@@ -604,7 +605,7 @@ private struct HomeTodayRow: View {
                     .contentShape(Rectangle())
                 }
                 .frame(minHeight: 44)
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 if !(order.shotAt ?? "").isEmpty {
                     Image(systemName: "chevron.right")
                         .font(Theme.body(13, weight: .semibold))
@@ -698,7 +699,7 @@ private struct HomeSendingRow: View {
             .contentShape(Rectangle())
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 
     @ViewBuilder
@@ -761,6 +762,10 @@ private struct AlertCard: View {
             case .calm: return Theme.greenSolid
             }
         }
+
+        /// 「收款状态健康」不用催人动手：浅绿底配深绿字，跟系统外观走。
+        /// 实底 + 投影只留给点了有事可做的逾期横幅，也免得「一切正常」看着像一张能点的卡片。
+        var isCalm: Bool { self == .calm }
     }
 
     let tone: Tone
@@ -769,27 +774,29 @@ private struct AlertCard: View {
     let subtitle: String
 
     var body: some View {
+        let ink = tone.isCalm ? Theme.green : Theme.onHero
+        let fill = tone.isCalm ? Theme.greenSoft : tone.background
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(Theme.body(17, weight: .semibold))
-                .foregroundStyle(Theme.onHero)
+                .foregroundStyle(ink)
                 .frame(minWidth: 24, minHeight: 24)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(Theme.body(14, weight: .heavy))
-                    .foregroundStyle(Theme.onHero)
+                    .foregroundStyle(ink)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(subtitle)
                     .font(Theme.body(10.5))
-                    .foregroundStyle(Theme.onHero.opacity(0.9))
+                    .foregroundStyle(ink.opacity(0.9))
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 15)
         .padding(.vertical, 14)
-        .background(tone.background, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-        .shadow(color: tone.background.opacity(0.16), radius: 9, y: 5)
+        .background(fill, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+        .shadow(color: tone.isCalm ? .clear : tone.background.opacity(0.16), radius: 9, y: 5)
         .padding(.bottom, 4)
     }
 }
@@ -811,7 +818,7 @@ private struct HomeMiniButton: View {
                 .background(Theme.brandSoft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 }
 
@@ -833,7 +840,7 @@ private struct NextActionButton: View {
                 .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous)
                     .stroke(Theme.onHero.opacity(0.17), lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 }
 
@@ -849,7 +856,7 @@ private struct HomeMoreLink: View {
                 .foregroundStyle(Theme.brandInk)
                 .frame(minHeight: 44)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 }
 

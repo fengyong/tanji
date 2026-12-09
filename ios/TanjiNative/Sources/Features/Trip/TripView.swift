@@ -159,7 +159,7 @@ struct TripView: View {
                         .stroke(Theme.line, lineWidth: 1))
             }
             .frame(minHeight: 44)
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             navButton(systemName: "chevron.right", label: "下个月") { shiftMonth(1) }
         }
     }
@@ -175,7 +175,7 @@ struct TripView: View {
                     .stroke(Theme.line, lineWidth: 1))
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityLabel(label)
     }
 
@@ -251,7 +251,7 @@ struct TripView: View {
                 .stroke(on ? .clear : Theme.line, lineWidth: 1))
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 
     // MARK: - 当日行程
@@ -278,7 +278,8 @@ struct TripView: View {
             CardBox {
                 if dayOrders.isEmpty {
                     EmptyState(title: "这一天暂无拍摄安排",
-                               subtitle: "点右上角预约，把下一趟记下来")
+                               subtitle: "点右上角预约，把下一趟记下来",
+                               systemImage: "camera")
                 } else {
                     VStack(spacing: 0) {
                         ForEach(dayOrders) { order in
@@ -580,7 +581,7 @@ private struct TripDayCell: View {
             .contentShape(Rectangle())
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityLabel("\(day) 日，\(count) 个预约")
     }
 
@@ -659,16 +660,21 @@ private struct TripOrderRow: View {
                     .contentShape(Rectangle())
                 }
                 .frame(minHeight: 44)
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
+                // 编辑是每行都有的次要入口：用中性浅底，不跟左边的橙色时间、金额抢注意力。
+                // 外框 44×44 只撑点击区，再用负内边距把图标挪回原来的位置。
                 Button(action: onEdit) {
                     Image(systemName: "square.and.pencil")
                         .font(Theme.body(13, weight: .semibold))
-                        .foregroundStyle(Theme.brandInk)
+                        .foregroundStyle(Theme.ink2)
                         .frame(width: 34, height: 34)
-                        .background(Theme.brandSoft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .background(Theme.paperDeep, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .frame(minHeight: 44)
-                .buttonStyle(.plain)
+                .padding(.top, -5)
+                .padding(.trailing, -5)
+                .buttonStyle(.pressable)
                 .accessibilityLabel("编辑 \(order.store)")
             }
             WrapLayout(spacing: 6, lineSpacing: 6) {

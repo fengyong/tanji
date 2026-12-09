@@ -3,6 +3,8 @@ import PhotosUI
 
 /// 新建 / 编辑账号（传 nil = 新建）。
 ///
+/// 界面层已换成 `FormSheet`（系统导航栏 + 内嵌分组列表），字段、校验与保存流程的口径没变。
+///
 /// 复刻 Web 版 `src/app/accounts.js` 的 `sheet-account`：
 ///   - 头像预览 + 相册选图（先弹 `AvatarCropView` 让用户定取景，再压成 128×128 JPEG dataURL）+ 移除头像；
 ///   - 昵称必填，手机号与抖音账号选填；
@@ -21,8 +23,8 @@ struct AccountFormView: View {
     @State private var colorIndex: Int
     @State private var avatar: String?
     @State private var pickerItem: PhotosPickerItem?
-    @State private var errorText: String?
-    /// 表单里的确认弹窗：删除账号 / 放弃未保存的修改。同一视图只挂一个 alert，所以统一成一个枚举。
+    /// 表单里的弹窗：校验 / 落盘失败提示、删除账号 / 放弃未保存的修改。
+    /// 同一视图只挂一个 alert，所以统一成一个枚举。
     @State private var formAlert: FormAlert?
     /// 打开表单时的内容指纹（用于判断「有未保存的修改」）。
     @State private var initialFingerprint = ""
@@ -46,6 +48,9 @@ struct AccountFormView: View {
     private enum FormAlert {
         case delete
         case discardChanges
+        /// 校验 / 落盘失败的提示文字：保存按钮在导航栏上，用户可能停在表单顶部，
+        /// 页内红字根本看不见，所以改用系统弹窗（与订单表单同一做法）。
+        case validation(String)
     }
 
     private var isEditing: Bool { account != nil }
@@ -63,72 +68,24 @@ struct AccountFormView: View {
     }
 
     var body: some View {
-        ZStack {
-            ScreenBackground()
-            PageScroll {
-                VStack(alignment: .leading, spacing: 0) {
-                    header
-                    VStack(alignment: .leading, spacing: 0) {
-                        avatarBlock
-                        sectionTitle("基本资料")
-                        AccountFormRow(label: "昵称 *") {
-                            TextField("如：饿了才要吃饱饱", text: $name)
-                                .multilineTextAlignment(.trailing)
-                                .accessibilityIdentifier("account.field.name")
-                        }
-                        AccountFormRow(label: "手机号") {
-                            TextField("13800006678", text: $phone)
-                                .keyboardType(.phonePad)
-                                .multilineTextAlignment(.trailing)
-                                .accessibilityIdentifier("account.field.phone")
-                                .focused($phoneFocused)
-                        }
-                        AccountFormRow(label: "抖音账号") {
-                            TextField("抖音号或主页链接", text: $douyin)
-                                .multilineTextAlignment(.trailing)
-                                .accessibilityIdentifier("account.field.douyin")
-                        }
-                        AccountFormRow(label: "对外等级") {
-                            levelPicker
-                        }
-                        sectionTitle("账号标识")
-                        Text("用颜色快速区分不同账号，列表与小标会同步显示。")
-                            .font(Theme.body(10.5))
-                            .foregroundStyle(Theme.sub)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 2)
-                        palette
-                        paletteName
-                        if let errorText {
-                            Text(errorText)
-                                .font(Theme.body(11.5))
-                                .foregroundStyle(Theme.red)
-                                .padding(.top, 9)
-                        }
-                        PrimaryButton(title: isEditing ? "保存账号" : "添加账号") {
-                            save()
-                        }
-                        .accessibilityIdentifier("account.save")
-                        .disabled(processingAvatar || saving)
-                        .padding(.top, 18)
-                        if isEditing {
-                            GhostButton(title: "删除账号", systemImage: "trash", tint: Theme.red) {
-                                formAlert = .delete
-                            }
-                            .padding(.top, 9)
-                        }
-                    }
-
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 34)
-                }
+        FormSheet(title: isEditing ? "编辑账号" : "新建账号",
+                  onCancel: { requestClose() },
+                  confirmTitle: isEditing ? "保存" : "添加",
+                  confirmDisabled: processingAvatar || saving,
+                  confirmIdentifier: "account.save",
+                  tools: AnyView(PrivacyToggleButton()),
+                  onConfirm: { save() }) {
+            avatarSection
+            infoSection
+            colorSection
+            if isEditing {
+                deleteSection
             }
-            .keyboardDoneOverlay(focused: phoneFocused)
         }
-        // 弹层自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住。
+        .keyboardDoneOverlay(focused: phoneFocused)
+        // 弹层自己的提示条宿主：由 FormSheet 挂在 List 上，这里不再重复挂。
         .storageAlertBar()
-        .toastHost()
-        // 有未保存的修改时不让下滑直接关掉：只能点右上角关闭，并且会先确认。
+        // 有未保存的修改时不让下滑直接关掉：只能点左上角取消，并且会先确认。
         .interactiveDismissDisabled(hasUnsavedChanges)
         .alert(formAlertTitle, isPresented: formAlertBinding) {
             switch formAlert {
@@ -138,6 +95,8 @@ struct AccountFormView: View {
             case .discardChanges:
                 Button("继续编辑", role: .cancel) {}
                 Button("放弃修改", role: .destructive) { dismiss() }
+            case .validation:
+                Button("好") {}
             case nil:
                 EmptyView()
             }
@@ -147,6 +106,8 @@ struct AccountFormView: View {
                 Text(deleteMessage)
             case .discardChanges:
                 Text("已填的内容不会保存。")
+            case .validation(let message):
+                Text(message)
             case nil:
                 EmptyView()
             }
@@ -191,6 +152,7 @@ struct AccountFormView: View {
         switch formAlert {
         case .delete: return "删除账号"
         case .discardChanges: return "放弃未保存的修改？"
+        case .validation: return "请检查一下"
         case nil: return ""
         }
     }
@@ -215,42 +177,18 @@ struct AccountFormView: View {
         [name, phone, douyin, String(colorIndex), avatar ?? "-", level.rawValue].joined(separator: "\u{1}")
     }
 
-    // MARK: - 顶栏
+    // MARK: - 分组
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(isEditing ? "编辑账号" : "新建账号")
-                    .font(Theme.display(20))
-                    .foregroundStyle(Theme.ink)
-            }
-            Spacer(minLength: 0)
-            IconButton(systemName: "xmark", accessibility: "关闭") {
-                requestClose()
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 8)
-        // 顶栏高度上报给提示条：提示条落在标题下方。
-        .toastTopAnchor()
-    }
-
-    // MARK: - 头像
-
-    private var avatarBlock: some View {
-        HStack(spacing: 15) {
-            avatarPreview
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 9) {
+    /// 头像组：预览 + 相册选图（先弹裁剪页定取景）+ 移除头像。
+    private var avatarSection: some View {
+        Section {
+            HStack(spacing: 16) {
+                avatarPreview
+                VStack(alignment: .leading, spacing: 10) {
                     PhotosPicker(selection: $pickerItem, matching: .images, photoLibrary: .shared()) {
                         Text(processingAvatar ? "正在处理头像…" : "从相册选图")
-                            .font(Theme.body(12.5, weight: .semibold))
-                            .foregroundStyle(Theme.brandInk)
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 9)
-                            .background(Theme.brandSoft, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                     }
+                    .buttonStyle(.bordered)
                     .disabled(processingAvatar)
                     Button {
                         avatarGeneration += 1
@@ -258,27 +196,86 @@ struct AccountFormView: View {
                         avatar = nil
                     } label: {
                         Text("移除头像")
-                            .font(Theme.body(12.5, weight: .semibold))
-                            .foregroundStyle(Theme.ink2)
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 9)
-                            .background(Theme.paperDeep.opacity(0.8), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                     }
-                    .frame(minHeight: 44)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.bordered)
                     .disabled(avatar == nil)
-                    .opacity(avatar == nil ? 0.45 : 1)
+                    Text("选完可拖动、缩放调整取景，仅存本机")
+                        .font(Theme.body(13))
+                        .foregroundStyle(Theme.sub)
                 }
-                Text("选完可拖动、缩放调整取景，仅存本机")
-                    .font(Theme.body(10.5))
-                    .foregroundStyle(Theme.sub)
-                    .padding(.top, 7)
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .padding(.vertical, 8)
         }
-        .padding(.top, 4)
-        .padding(.bottom, 6)
     }
+
+    /// 资料组：昵称必填，手机号与抖音账号选填；对外等级整格摆药丸，点一下就选中。
+    private var infoSection: some View {
+        Section {
+            FormFieldRow("昵称 *") {
+                TextField("如：饿了才要吃饱饱", text: $name)
+                    .multilineTextAlignment(.trailing)
+                    .font(Theme.body(17))
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityIdentifier("account.field.name")
+            }
+            FormFieldRow("手机号") {
+                TextField("13800006678", text: $phone)
+                    .keyboardType(.phonePad)
+                    .multilineTextAlignment(.trailing)
+                    .font(Theme.body(17))
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityIdentifier("account.field.phone")
+                    .focused($phoneFocused)
+            }
+            FormFieldRow("抖音账号") {
+                TextField("抖音号或主页链接", text: $douyin)
+                    .multilineTextAlignment(.trailing)
+                    .font(Theme.body(17))
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityIdentifier("account.field.douyin")
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("对外等级")
+                    .font(Theme.body(17))
+                    .foregroundStyle(Theme.ink)
+                HStack(spacing: 8) {
+                    ForEach(AccountLevel.allCases) { item in
+                        FormChoiceChip(title: item.title,
+                                       selected: item == level,
+                                       identifier: "account.level.\(item.rawValue)",
+                                       accessibilityLabel: "对外等级 \(item.title)") {
+                            level = item
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 标识色组：八色色板 + 当前色名（说明一句话就够，不另设分组页脚）。
+    private var colorSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 4) {
+                palette
+                paletteName
+            }
+        }
+    }
+
+    /// 删除入口只在编辑态出现；删除前先弹确认（formAlert = .delete）。
+    private var deleteSection: some View {
+        Section {
+            Button(role: .destructive) {
+                formAlert = .delete
+            } label: {
+                Text("删除账号")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    // MARK: - 头像
 
     /// 头像预览：圆形裁切（数据本身是 128×128 正方裁剪后的 dataURL）。
     private var avatarPreview: some View {
@@ -352,45 +349,17 @@ struct AccountFormView: View {
                     }
                 }
                 .frame(minHeight: 44)
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityLabel(swatch.name)
             }
         }
-        .padding(.vertical, 12)
     }
 
     private var paletteName: some View {
         let swatch = AccountPalette.swatch(colorIndex)
         return Text("当前标识色：\(swatch.name) · 列表色条与行内小标同步跟随")
-            .font(Theme.body(11))
+            .font(Theme.body(13))
             .foregroundStyle(Theme.sub)
-    }
-
-    // MARK: - 对外等级
-
-    /// 对外登记等级：Lv.5 / Lv.6 / Lv.7。
-    ///
-    /// 只用于对外登记（报名表、服务商对接），不参与勋章判定。
-    private var levelPicker: some View {
-        HStack(spacing: 6) {
-            ForEach(AccountLevel.allCases) { item in
-                Button {
-                    level = item
-                } label: {
-                    Text(item.title)
-                        .font(Theme.body(12, weight: .bold))
-                        .foregroundStyle(item == level ? Theme.brandInk : Theme.ink2)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(item == level ? Theme.brandSoft : Theme.paperDeep, in: Capsule())
-                }
-                .frame(minHeight: 44)
-                .buttonStyle(.plain)
-                .accessibilityLabel("对外等级 \(item.title)")
-                .accessibilityIdentifier("account.level.\(item.rawValue)")
-            }
-            Spacer(minLength: 0)
-        }
     }
 
     // MARK: - 保存 / 删除
@@ -399,10 +368,9 @@ struct AccountFormView: View {
         guard !processingAvatar, !saving else { return }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
-            errorText = "请填写昵称"
+            formAlert = .validation("请填写昵称")
             return
         }
-        errorText = nil
         let createdId: Int
         let createdAt: String
         if let account {
@@ -429,7 +397,7 @@ struct AccountFormView: View {
             let ok = await model.upsertAccount(target)
             saving = false
             guard ok else {
-                errorText = "保存失败，修改仍保留在当前页面，请勿关闭并重试。"
+                formAlert = .validation("保存失败，修改仍保留在当前页面，请勿关闭并重试。")
                 return
             }
             model.showToast(isEditing ? "已保存账号" : "已添加账号")
@@ -449,49 +417,12 @@ struct AccountFormView: View {
         Task {
             let ok = await model.deleteAccount(account.id)
             guard ok else {
-                errorText = "删除失败，账号仍保留，请勿关闭并重试。"
+                formAlert = .validation("删除失败，账号仍保留，请勿关闭并重试。")
                 return
             }
             model.showToast("已删除账号")
             dismiss()
             onSaved?()
-        }
-    }
-
-    private func sectionTitle(_ text: String) -> some View {
-        HStack(spacing: 8) {
-            Text(text)
-                .font(Theme.body(10, weight: .heavy))
-                .tracking(1.2)
-                .foregroundStyle(Theme.sub)
-            Rectangle()
-                .fill(Theme.line)
-                .frame(height: 1)
-        }
-        .padding(.top, 18)
-        .padding(.bottom, 4)
-    }
-}
-
-// MARK: - 表单行
-
-/// 表单行：左标签右输入（对应 Web 版 .frow）。
-private struct AccountFormRow<Content: View>: View {
-    let label: String
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Text(label)
-                .font(Theme.body(13, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .frame(width: 76, alignment: .leading)
-            content
-        }
-        .padding(.vertical, 6)
-        .frame(minHeight: 52)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.line).frame(height: 1)
         }
     }
 }

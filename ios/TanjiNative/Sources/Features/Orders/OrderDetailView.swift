@@ -387,7 +387,7 @@ struct OrderDetailView: View {
                 .contentShape(Rectangle())
             }
             .frame(minHeight: 44)
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .fixedSize(horizontal: !vertical, vertical: true)
             .accessibilityLabel(step.title)
             .accessibilityValue(done ? "\(Format.fmtDT(step.time))，已完成"
@@ -547,23 +547,19 @@ struct OrderDetailView: View {
                 mark("submittedAt")
             }
             .padding(.top, 14)
-        } else {
+        } else if hasPendingDelivery {
+            // 只列还没做的动作：发完的片原先会留一个置灰的「副片已发」占位，
+            // 和「待办」混在一起，反而看不出下一步该点哪个。
             VStack(spacing: 9) {
-                if Logic.needSub(current) {
-                    GhostButton(title: (current.shortAt ?? "").isEmpty ? "标记发副片" : "副片已发",
-                               systemImage: "film",
-                               tint: (current.shortAt ?? "").isEmpty ? Theme.ink : Theme.sub) {
+                if pendingShort {
+                    GhostButton(title: "标记发副片", systemImage: "film", tint: Theme.ink) {
                         mark("shortAt")
                     }
-                    .disabled(!(current.shortAt ?? "").isEmpty)
                 }
-                if Logic.needMain(current) {
-                    GhostButton(title: (current.longAt ?? "").isEmpty ? "标记发正片" : "正片已发",
-                               systemImage: "photo",
-                               tint: (current.longAt ?? "").isEmpty ? Theme.ink : Theme.sub) {
+                if pendingLong {
+                    GhostButton(title: "标记发正片", systemImage: "photo", tint: Theme.ink) {
                         mark("longAt")
                     }
-                    .disabled(!(current.longAt ?? "").isEmpty)
                 }
                 if Logic.deliveredAll(current) && (current.publishedAt ?? "").isEmpty {
                     PrimaryButton(title: "标记已发布", systemImage: "megaphone") {
@@ -573,6 +569,20 @@ struct OrderDetailView: View {
             }
             .padding(.top, 14)
         }
+    }
+
+    private var pendingShort: Bool {
+        Logic.needSub(current) && (current.shortAt ?? "").isEmpty
+    }
+
+    private var pendingLong: Bool {
+        Logic.needMain(current) && (current.longAt ?? "").isEmpty
+    }
+
+    /// 还有没做完的交付动作；全做完（或本来就不出片）时这一段整段不占位。
+    private var hasPendingDelivery: Bool {
+        pendingShort || pendingLong
+            || (Logic.deliveredAll(current) && (current.publishedAt ?? "").isEmpty)
     }
 
     // MARK: - 送审结果
@@ -698,7 +708,7 @@ struct OrderDetailView: View {
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).stroke(Theme.line, lineWidth: 1))
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 
     private func undoReceipt(_ kind: String) {
@@ -728,7 +738,7 @@ struct OrderDetailView: View {
                     .font(Theme.body(10.5, weight: .bold))
                     .foregroundStyle(Theme.brandInk)
                     .frame(minHeight: 44)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                 }
                 CardBox {
                     VStack(alignment: .leading, spacing: 0) {
@@ -796,7 +806,7 @@ struct OrderDetailView: View {
                         .font(Theme.body(11.5, weight: .bold))
                         .foregroundStyle(Theme.sub)
                         .frame(minHeight: 44)
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -888,7 +898,7 @@ struct OrderDetailView: View {
             .padding(.top, 12)
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 
     // MARK: - 备注
@@ -920,7 +930,7 @@ struct OrderDetailView: View {
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
                     .stroke(Theme.red.opacity(0.3), lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .padding(.top, 18)
     }
 
@@ -1056,7 +1066,7 @@ private struct OrderPaymentActionButton: View {
             .background(tint, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
         }
         .frame(minHeight: 44)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 }
 
@@ -1092,7 +1102,7 @@ private struct OrderAccountPickerSheet: View {
                         pickerRow(name: "未指定", account: nil)
                     }
                     .frame(minHeight: 44)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     ForEach(model.accounts) { account in
                         Button {
                             onPick(account.id)
@@ -1101,7 +1111,7 @@ private struct OrderAccountPickerSheet: View {
                             pickerRow(name: account.name, account: account)
                         }
                         .frame(minHeight: 44)
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                     }
                 }
 
