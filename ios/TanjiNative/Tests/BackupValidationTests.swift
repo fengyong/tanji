@@ -486,4 +486,13 @@ final class BackupValidationTests: XCTestCase {
         XCTAssertEqual(parsed.data.orders[0].store, "麓野日料")
         XCTAssertEqual(parsed.data.providers, ["蜂向"])
     }
+
+    /// 地点 → Apple 地图链接：只用 https，地点做转义；空地点没有链接。
+    func testMapURLForPlace() {
+        let url = GeoStore.mapURL(for: "  云端西餐厅·33楼 ")
+        XCTAssertEqual(url?.scheme, "https")
+        XCTAssertEqual(url?.host, "maps.apple.com")
+        XCTAssertEqual(url?.query?.removingPercentEncoding, "q=云端西餐厅·33楼")
+        XCTAssertNil(GeoStore.mapURL(for: "   "))
+    }
 }

@@ -46,15 +46,21 @@ final class AppModel: ObservableObject {
     }
     /// 顶部轻提示
     @Published var toastMessage: String?
+    /// 提示条右侧的动作按钮；和 `toastMessage` 同生同灭。
+    @Published private(set) var toastAction: ToastAction?
 
-    /// 弹一条顶部轻提示（2.4 秒后自动收起）。
-    func showToast(_ message: String) {
+    /// 弹一条顶部轻提示。普通提示 2.4 秒后自动收起；带动作按钮（如「撤销」）的停 5 秒，
+    /// 留出伸手去点的时间（与 Web 版一致：普通 1.9 秒，带撤销 5 秒）。
+    func showToast(_ message: String, action: ToastAction? = nil) {
         toastMessage = message
+        toastAction = action
         toastTask?.cancel()
+        let lifetime: UInt64 = action == nil ? 2_400_000_000 : 5_000_000_000
         toastTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_400_000_000)
+            try? await Task.sleep(nanoseconds: lifetime)
             guard !Task.isCancelled else { return }
             self?.toastMessage = nil
+            self?.toastAction = nil
         }
     }
 
@@ -78,6 +84,18 @@ final class AppModel: ObservableObject {
     @Published var statsPeriod = "7"
     @Published var selectedDay = Format.today()
     @Published var tripMonth = Date()
+
+    /// 选中行程页的某一天；不在当前显示的月份就翻过去（与 `TripView.selectDay` 同口径）。
+    func selectTripDay(_ day: String) {
+        selectedDay = day
+        guard let date = Format.parseDay(day) else { return }
+        let calendar = Format.businessCalendar
+        let wanted = calendar.dateComponents([.year, .month], from: date)
+        let shown = calendar.dateComponents([.year, .month], from: tripMonth)
+        if wanted.year != shown.year || wanted.month != shown.month {
+            tripMonth = date
+        }
+    }
     @Published var settingsPresented = false
 
     /// 调试用：启动后自动弹出新建预约表单（截图自测深色输入控件）。
@@ -410,6 +428,55 @@ final class AppModel: ObservableObject {
         return await save()
     }
 
+    /// 复制一笔订单（对应 Web 版 duplicateOrder）：新单沿用源单的商家、类型、联系方式、金额、预约时间、
+    /// 结算方式、服务商、组队、地点、出片要求、账号和备注；拍摄 / 提审 / 发片 / 收款 / 发布等进度时间、
+    /// 送审结果、催收记录、照片、定位都不带，流水也不复制。预约时间照抄，不顺延。
+    /// 编号取当前最大编号加 1。落盘失败时副本仍留在内存里（存储异常横幅会提示），照样返回它，
+    /// 让用户能在编辑表单里重试。
+    func duplicateOrder(id: Int) async -> Order? {
+        guard var copy = order(id) else { return nil }
+        copy.id = nextOrderId()
+        copy.shotAt = nil
+        copy.submittedAt = nil
+        copy.shortAt = nil
+        copy.longAt = nil
+        copy.depositPaidAt = nil
+        copy.finalPaidAt = nil
+        copy.remindAt = nil
+        copy.expectPayAt = nil
+        copy.publishedAt = nil
+        copy.reviewResult = ""
+        copy.remindLog = nil
+        copy.photoThumb = nil
+        copy.gpsPlace = nil
+        await saveOrders([copy])
+        return copy
+    }
+
+    /// 存储异常横幅上的「重试」（对应 Web 版的「重试保存 / 读取」）：
+    /// 读取失败、写入被暂停时重新装载；只是保存失败时再落一次盘。成功后清掉异常提示。
+    /// 返回是否恢复正常。
+    @discardableResult
+    func retryStorage() async -> Bool {
+        if writeProtected {
+            await load()
+            if !writeProtected { status = nil }
+            return !writeProtected
+        }
+        return await save()
+    }
+
+    /// 存储异常横幅上的「导出备份」：把当前内存里的数据导成 JSON 备份，和设置页「导出 JSON 备份」是同一份。
+    func exportBackupFromBanner(folder: URL? = nil) {
+        do {
+            _ = try BackupService.exportJSON(data, folder: folder)
+            showToast("已保存到「文件 › 探记」")
+        } catch {
+            let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            showToast("导出失败：\(reason)")
+        }
+    }
+
     /// 删除订单及其收款流水。返回是否落盘成功；失败时调用方不得提示「已删除」。
     @discardableResult
     func deleteOrder(_ id: Int) async -> Bool {
@@ -516,6 +583,56 @@ final class AppModel: ObservableObject {
         return await save()
     }
 
+    /// 补记某一期已收（不进收款表单）。成功时返回刚写的那一笔流水，给提示条上的「撤销」用；
+    /// 没补成（没找到订单、没有可补记的金额、落盘失败）返回 nil。
+    func markReceiptPaid(orderId: Int, kind: String) async -> Payment? {
+        guard await toggleReceipt(orderId: orderId, kind: kind) else { return nil }
+        // 走的是补记分支时，刚写的那笔是这一期最后一条流水。
+        return data.payments.last { $0.oid == orderId && $0.kind == kind }
+    }
+
+    /// 给「刚记了一笔收款」的提示条配的撤销动作：只回滚这一笔（对应 Web 版 undoPay）。
+    func undoAction(for payment: Payment) -> ToastAction {
+        let snapshot = self.order(payment.oid)
+        let marker = ReceiptMarker(depositPaidAt: snapshot?.depositPaidAt, finalPaidAt: snapshot?.finalPaidAt)
+        return ToastAction(title: "撤销") { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if await self.undoPayment(payment, marker: marker) {
+                    self.showToast("已撤销该笔收款")
+                }
+            }
+        }
+    }
+
+    /// 回滚刚记的一笔收款：删掉这一条流水，再按剩下的流水重算已收标记。
+    /// 流水已被改动或删除、或落盘后订单的已收标记又变过，就不撤，提示「这笔收款已被改动，无法撤销」；
+    /// 订单已删时静默返回。收尾款时清掉的催收时间不恢复（与 Web 版一致）。返回是否真的撤了。
+    @discardableResult
+    func undoPayment(_ payment: Payment, marker: ReceiptMarker) async -> Bool {
+        guard let current = self.order(payment.oid) else { return false }
+        let receiptUntouched = data.payments.contains(payment)
+        let markerUntouched = current.depositPaidAt == marker.depositPaidAt
+            && current.finalPaidAt == marker.finalPaidAt
+        guard receiptUntouched, markerUntouched else {
+            showToast("这笔收款已被改动，无法撤销")
+            return false
+        }
+        data.payments.removeAll { $0 == payment }
+        // 这一期已经没有流水的话，标记要显式摘掉：hasReceipt 在没有流水时会回落到订单上的
+        // 旧已收标记（正是要撤的那个），光靠 syncReceiptMarkers 清不掉（同 toggleReceipt 的撤销分支）。
+        if !data.payments.contains(where: { $0.oid == payment.oid && $0.kind == payment.kind }),
+           let index = data.orders.firstIndex(where: { $0.id == payment.oid }) {
+            if payment.kind == "定金" {
+                data.orders[index].depositPaidAt = nil
+            } else {
+                data.orders[index].finalPaidAt = nil
+            }
+        }
+        syncReceiptMarkers(orderId: payment.oid)
+        return await save()
+    }
+
     private func syncReceiptMarkers(orderId: Int) {
         guard let index = data.orders.firstIndex(where: { $0.id == orderId }) else { return }
         let order = data.orders[index]
@@ -616,4 +733,16 @@ final class AppModel: ObservableObject {
         }
         return result
     }
+}
+
+/// 提示条右侧的动作按钮（对应 Web 版收款后的「撤销」）。
+struct ToastAction {
+    let title: String
+    let handler: () -> Void
+}
+
+/// 「撤销收款」的凭据：记下落盘那一刻订单上的两个已收时间，撤销时对得上才撤。
+struct ReceiptMarker: Equatable {
+    var depositPaidAt: String?
+    var finalPaidAt: String?
 }

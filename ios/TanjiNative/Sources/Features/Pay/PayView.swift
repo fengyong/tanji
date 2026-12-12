@@ -14,7 +14,7 @@ import SwiftUI
 /// 与 Web 版的取舍：
 ///   - Web 行内是「标记已收 / 标记到账」（直接入账），原生改成「收定金 / 收尾款」，
 ///     先走 PaymentFormView 确认金额与收款方式，避免误点就入账；
-///   - Web 的「导出流水 ›」入口未复刻：原生导出在设置页，契约未给页面级导出入口。
+///   - 「最近收款」旁有「导出流水 ›」（同 Web 版），导出的是和设置页「导出 CSV」同一份文件。
 struct PayView: View {
     @EnvironmentObject private var model: AppModel
 
@@ -258,7 +258,19 @@ struct PayView: View {
 
     private var recentSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionTitle("最近收款")
+            SectionTitle(text: "最近收款") {
+                // 和行程页「分享当日 ›」同一种文字链接。
+                Button {
+                    exportFlows()
+                } label: {
+                    Text("导出流水 ›")
+                        .font(Theme.body(11, weight: .bold))
+                        .foregroundStyle(Theme.brandInk)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.pressable)
+                .accessibilityIdentifier("pay.export")
+            }
             CardBox {
                 if recentPayments.isEmpty {
                     EmptyState(title: "暂无收款记录", systemImage: "clock")
@@ -271,6 +283,17 @@ struct PayView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// 导出订单 + 流水的 CSV（对应 Web 版收款页的「导出流水 ›」），和设置页「导出 CSV」是同一份文件。
+    private func exportFlows() {
+        do {
+            _ = try BackupService.exportCSV(model.data)
+            model.showToast("已保存到「文件 › 探记」")
+        } catch {
+            let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            model.showToast("导出失败：\(reason)")
         }
     }
 

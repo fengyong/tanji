@@ -24,16 +24,26 @@ struct OrdersView: View {
 
     @State private var sheet: Sheet?
 
-    /// 工作线筛选分段（全部 / 待拍摄 / 后期中 / 发片中 / 已交付）。
+    /// 工作线筛选分段（全部 / 待拍摄 / 后期中 / 发片中 / 已交付），每段后面带笔数
+    /// （用户 2026-12-12 定：保持五段，不恢复 Web 版的六段）。
     /// 值直接用工作线名，避免与 Web 版的 chip key（doing = 后期中+发片中）语义冲突；
     /// 同时兼容 Web key（wait / doing / unpaid / over / done），供其他页面设置 model.orderChip 时使用。
-    private static let chipItems: [(String, String)] = [
-        ("all", "全部"),
-        ("待拍摄", "待拍摄"),
-        ("后期中", "后期中"),
-        ("发片中", "发片中"),
-        ("已交付", "已交付")
-    ]
+    /// 笔数在账号筛选后的全部订单里数，不受搜索词和当前选中段影响（与 Web 版同口径）。
+    static func chipItems(for baseOrders: [Order]) -> [(String, String)] {
+        func item(_ key: String, _ title: String, work: String? = nil) -> (String, String) {
+            let count = work.map { line in baseOrders.filter { Logic.workOf($0) == line }.count } ?? baseOrders.count
+            return (key, "\(title) \(count)")
+        }
+        return [
+            item("all", "全部"),
+            item("待拍摄", "待拍摄", work: "待拍摄"),
+            item("后期中", "后期中", work: "后期中"),
+            item("发片中", "发片中", work: "发片中"),
+            item("已交付", "已交付", work: "已交付")
+        ]
+    }
+
+    private var chipItems: [(String, String)] { Self.chipItems(for: baseOrders) }
 
     var body: some View {
         ZStack {
@@ -42,7 +52,7 @@ struct OrdersView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     header
                     AccountFilterBar()
-                    SegmentedTabs(items: Self.chipItems, selection: chipSelection)
+                    SegmentedTabs(items: chipItems, selection: chipSelection)
                     inheritedFilterNotice
                     listContent
                 }

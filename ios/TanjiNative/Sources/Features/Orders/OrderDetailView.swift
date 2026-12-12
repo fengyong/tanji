@@ -5,7 +5,7 @@ import SwiftUI
 /// 结构与 Web 版 `src/app/detail.js` 的 `openDetail` 对齐：
 ///   商家抬头 → 状态标签 → 交付里程碑 → 行内动作 → 送审结果 → 收款 → 催收跟进 → 平台到账 → 预约与店铺 → 备注 → 删除。
 struct OrderDetailView: View {
-    let order: Order
+    @State var order: Order
     var onChanged: (() -> Void)?
 
     @EnvironmentObject private var model: AppModel
@@ -113,7 +113,15 @@ struct OrderDetailView: View {
                     }
                     .accessibilityLabel("关闭")
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    // 复制在编辑左边，和 Web 版详情页的工具按钮顺序一致。
+                    Button {
+                        duplicateOrder()
+                    } label: {
+                        Image(systemName: "plus.square.on.square")
+                    }
+                    .accessibilityLabel("复制订单")
+                    .accessibilityIdentifier("order.duplicate")
                     Button {
                         showEdit = true
                     } label: {
@@ -631,6 +639,29 @@ struct OrderDetailView: View {
         }
     }
 
+    /// 复制订单（对应 Web 版 duplicateOrder）：先落库一笔新单，详情页切到这笔副本并打开它的编辑表单；
+    /// 不保存直接关掉，副本也留在列表里（与 Web 版一致）。
+    private func duplicateOrder() {
+        Task {
+            guard let copy = await model.duplicateOrder(id: current.id) else { return }
+            order = copy
+            model.showToast("已复制订单，正在编辑副本")
+            showEdit = true
+        }
+    }
+
+    /// 用 Apple 地图打开这笔订单的地点（对应 Web 版 geo.js 的 open）。打不开时提示「打不开地图，请手动搜索该地址」。
+    private func navigate() {
+        guard let url = GeoStore.mapURL(for: current.location) else {
+            model.showToast("打不开地图，请手动搜索该地址")
+            return
+        }
+        Task {
+            let opened = await UIApplication.shared.open(url)
+            if !opened { model.showToast("打不开地图，请手动搜索该地址") }
+        }
+    }
+
     // MARK: - 收款
 
     private var paymentSection: some View {
@@ -733,8 +764,9 @@ struct OrderDetailView: View {
                 alertState = .undoReceipt(kind)
             } else {
                 Task {
-                    if await model.toggleReceipt(orderId: current.id, kind: kind) {
-                        model.showToast("已补记\(kind)")
+                    if let payment = await model.markReceiptPaid(orderId: current.id, kind: kind) {
+                        // 提示条带「撤销」：只回滚刚补记的这一笔（与 Web 版一致）。
+                        model.showToast("已补记\(kind)", action: model.undoAction(for: payment))
                     }
                     changed()
                 }
@@ -899,7 +931,7 @@ struct OrderDetailView: View {
                     infoGrid([
                         ("预约时间", .text("\(Format.fmtD(current.appt)) \(Format.fmtHM(current.appt))")),
                         ("实际拍摄", .text(Format.fmtDT(current.shotAt))),
-                        ("地点", .text(current.location.isEmpty ? "—" : current.location)),
+                        ("地点", .place(current.location)),
                         ("到店定位", .text(gpsText.isEmpty ? "—" : gpsText)),
                         ("发布时间", .text(Format.fmtDT(current.publishedAt))),
                         ("服务商", .text(current.channel.isEmpty ? "直客" : current.channel)),
@@ -979,6 +1011,8 @@ struct OrderDetailView: View {
 
     /// 信息格子的取值类型。
     private enum InfoValue {
+        /// 地点：有值时右侧带「导航」。
+        case place(String)
         case text(String)
         case money(Double)
         case owed(Double)
@@ -995,6 +1029,27 @@ struct OrderDetailView: View {
                         .font(Theme.body(10.5))
                         .foregroundStyle(Theme.sub)
                     switch item.1 {
+                    case .place(let place):
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(place.isEmpty ? "—" : place)
+                                .font(Theme.body(12.5, weight: .bold))
+                                .foregroundStyle(Theme.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if !place.isEmpty {
+                                // 和下面账号行的「改挂」同一种文字链接样式。
+                                Button {
+                                    navigate()
+                                } label: {
+                                    Text("导航")
+                                        .font(Theme.body(11.5, weight: .bold))
+                                        .foregroundStyle(Theme.brandInk)
+                                        .padding(.vertical, 4)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.pressable)
+                                .accessibilityIdentifier("order.navigate")
+                            }
+                        }
                     case .text(let value):
                         Text(value)
                             .font(Theme.body(12.5, weight: .bold))

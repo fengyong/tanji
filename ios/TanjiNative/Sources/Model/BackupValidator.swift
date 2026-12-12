@@ -59,6 +59,15 @@ enum GeoStore {
         guard let point = parse(place) else { return "" }
         return String(format: "%.6f, %.6f", point.lat, point.lng)
     }
+
+    /// 地点文本 → Apple 地图链接（对应 Web 版 geo.js 的 mapUrl）：只用 https，不用 maps://，
+    /// 没装地图 App 时系统会退到浏览器。地点为空返回 nil。
+    static func mapURL(for place: String) -> URL? {
+        let trimmed = place.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, var parts = URLComponents(string: "https://maps.apple.com/") else { return nil }
+        parts.queryItems = [URLQueryItem(name: "q", value: trimmed)]
+        return parts.url
+    }
 }
 
 /// 备份解析结果。

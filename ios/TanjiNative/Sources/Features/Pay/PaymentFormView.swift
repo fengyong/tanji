@@ -245,7 +245,9 @@ struct PaymentFormView: View {
                 saving = false
                 return
             }
-            model.showToast("已收\(payment.kind) \(Format.fmtMoney(payment.amount, masked: model.privacyHidden)) · \(payment.method)")
+            // 提示条带「撤销」：记错了渠道或金额，不用进详情去撤销。
+            model.showToast("已收\(payment.kind) \(Format.fmtMoney(payment.amount, masked: model.privacyHidden)) · \(payment.method)",
+                            action: model.undoAction(for: payment))
             dismiss()
             onSaved?()
         }

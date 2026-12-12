@@ -16,6 +16,7 @@ struct OrderFormView: View {
     var onSaved: (() -> Void)?
 
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var nav: NavigationState
     @Environment(\.dismiss) private var dismiss
 
     @State private var store = ""
@@ -134,6 +135,7 @@ struct OrderFormView: View {
                         .multilineTextAlignment(.trailing)
                         .font(Theme.body(17))
                         .foregroundStyle(Theme.ink)
+                        .accessibilityIdentifier("order.field.location")
                 }
                 // 原生 Picker 自带「标签 + 当前值 + 箭头」的行样式，不用再包一层。
                 Picker("类型", selection: $cat) {
@@ -710,11 +712,24 @@ struct OrderFormView: View {
             if !channel.isEmpty && !model.providerList.contains(channel) {
                 await model.rememberProvider(channel)
             }
-            model.showToast(isEditing ? "已保存修改"
-                             : accountsForOrders.count > 1 ? "已添加 \(accountsForOrders.count) 笔独立预约:\(trimmedStore)"
-                             : "已添加预约:\(trimmedStore)")
-            dismiss()
-            onSaved?()
+            if isEditing {
+                model.showToast("已保存修改")
+                dismiss()
+                onSaved?()
+            } else {
+                let toastText = accountsForOrders.count > 1 ? "已添加 \(accountsForOrders.count) 笔独立预约:\(trimmedStore)"
+                    : "已添加预约:\(trimmedStore)"
+                dismiss()
+                onSaved?()
+                // 新建保存后跳到那天的行程页（与 Web 版一致）。等表单收起再切页；
+                // 提示条也等落到行程页再弹，免得在表单里一闪而过。
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 450_000_000)
+                    model.selectTripDay(String(appt.prefix(10)))
+                    nav.selectedTab = .trip
+                    model.showToast(toastText)
+                }
+            }
         }
     }
 

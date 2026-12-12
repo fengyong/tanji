@@ -205,6 +205,15 @@ await model.assignUnassigned(to: Int)  // 全部未指定的一把改挂（现�
 model.nextAccountId() / nextOrderId()
 await model.saveOrder(Order) / deleteOrder(Int) -> Bool
 await model.saveOrders([Order], discarding: [Int]) -> Bool   // 多账号新建拆单：整批一次落盘；discarding 是上次提交失败留在内存里的那批 id，这次没再用到的先摘掉
+model.undoAction(for: Payment) -> ToastAction   // 收款 / 补记后的提示条「撤销」：只回滚这一笔
+await model.undoPayment(Payment, marker: ReceiptMarker) -> Bool   // 流水或已收标记落盘后变过就不撤，提示「这笔收款已被改动，无法撤销」
+await model.markReceiptPaid(orderId: Int, kind: String) -> Payment?   // 补记某一期已收，返回刚写的那笔（给撤销用）
+model.selectTripDay(String)   // 选中行程页的某一天，不在当前月份就翻月
+await model.duplicateOrder(id: Int) -> Order?   // 复制订单：照抄商家 / 金额 / 预约时间 / 账号等，进度、流水痕迹、照片、定位不带
+GeoStore.mapURL(for: String) -> URL?   // 地点 → Apple 地图链接（https://maps.apple.com/?q=…）
+await model.retryStorage() -> Bool   // 存储异常横幅的「重试」：读失败就重新装载，保存失败就再落一次盘
+model.exportBackupFromBanner()   // 存储异常横幅的「导出备份」：内存里的数据导成 JSON，和设置页同一份
+OrdersView.chipItems(for: [Order]) -> [(String, String)]   // 订单页五段筛选的标题和笔数
 await model.advance(order, field: .shot/.submitted/.short/.long) -> Bool
 await model.toggleReceipt(orderId:, kind: "定金"/"尾款") -> Bool
 await model.revokeReceipt(orderId:, kind: "定金"/"尾款") -> Bool   // 撤销这一期全部痕迹（流水 + 旧标记），部分收款也能撤
@@ -422,6 +431,23 @@ WrapLayout(spacing: 6, lineSpacing: 6) { ... }   // 标签行折行（Sources/De
 - **详情页的「收定金 / 收尾款」并排各占一半**（用户 2026-12-12 定：通栏的大按钮太大，与 Web 版一颗占一行不同）：
   42pt 高，和下面「补记 / 撤销」一行对齐；只剩一颗时占左半边，不撑回整行。
   字号放大到并排放不下时（`ViewThatFits`）退回竖着叠、各占整行。按钮上仍带金额，按文案包含匹配。
+- **收款后的提示条带「撤销」**：收款表单确认、详情页「补记…已收」之后，提示条右侧有「撤销」
+  （标识 `toast.action`，可访问性标签「撤销这笔收款」，和确认弹窗的「撤销」区分开），停 5 秒（普通提示 2.4 秒）。点一下只回滚刚记的那一笔；
+  那一笔流水或订单的已收标记落盘后变过就不撤。
+- **新建预约保存后跳到行程页**：选中表单里填的预约日期、翻到那个月、切到行程页，再弹
+  「已添加预约：商家名」。编辑保存不跳。UI 测试要等它跳完（`waitForTripJump()`）再点别的标签。
+- **复制订单只放详情页右上角**（`order.duplicate`，用户 2026-12-12 定：订单列表不做左滑）：
+  点了先落库一笔副本、详情页切到副本并打开编辑表单，提示「已复制订单，正在编辑副本」；
+  不保存直接关掉，副本也留着。编号取最大编号加 1。
+- **地点有值时详情页「地点」格右侧有「导航」**（`order.navigate`）：用 Apple 地图查这个地点，
+  不需要权限。「记录当前位置 / 看位置」不做，不申请定位权限。
+- **存储异常横幅带两个按钮**：`storage.retry`（重新装载或再存一次）、`storage.export`（导出 JSON 备份）。
+  横幅只把图标和文字合成一个元素，两个按钮各自独立。
+- **订单页筛选五段各带笔数**（用户 2026-12-12 定：保持五段，不恢复 Web 版的六段）：
+  笔数在账号筛选后的全部订单里数，不受搜索词和当前选中段影响。UI 测试找分段按「label BEGINSWITH」匹配，不能等值匹配。
+- **收款页「最近收款」旁有「导出流水 ›」**（`pay.export`）：导出的是和设置页「导出 CSV」同一份文件。
+- **行程页左右滑切日**：横向位移 ≥ 56、纵向 ≤ 48、横向 ≥ 纵向 × 1.35、0.8 秒内滑完；左滑去后一天。
+  手势只挂在月历和当日行程两块上，「未来 7 天」横条上的滑动是横条自己的滚动。
 - **每日实收图在没有实收时显示 `EmptyState`**，不画空图，也不显示全 0 的摘要格。
 - `.toastHost()` 由 `FormSheet` 挂在 List 上（提示条落在导航栏下方），表单不要再挂一次；
   `keyboardDoneOverlay(focused:)`、`storageAlertBar()`、`interactiveDismissDisabled`、`.alert` 挂在 `FormSheet` 外层。

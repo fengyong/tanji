@@ -269,21 +269,37 @@ struct StorageAlertBanner: View {
 
     var body: some View {
         if let alert = model.storageAlert {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(Theme.body(13, weight: .bold))
-                    .padding(.top, 1)
-                Text(alert)
-                    .font(Theme.body(11, weight: .semibold))
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(Theme.body(13, weight: .bold))
+                        .padding(.top, 1)
+                    Text(alert)
+                        .font(Theme.body(11, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("storage.alert")
+                // 读不出来、写不进去时不必杀掉 App（对应 Web 版横幅上的按钮）：
+                // 重试一次，或先把内存里的账目导出来留存。
+                HStack(spacing: 8) {
+                    Button("重试") {
+                        Task { await model.retryStorage() }
+                    }
+                    .accessibilityIdentifier("storage.retry")
+                    Button("导出备份") {
+                        model.exportBackupFromBanner()
+                    }
+                    .accessibilityIdentifier("storage.export")
+                }
+                .buttonStyle(.bordered)
+                .tint(.white)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.redSolid)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("storage.alert")
         }
     }
 }

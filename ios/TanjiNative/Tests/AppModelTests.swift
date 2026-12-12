@@ -171,6 +171,161 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(notificationCenter.requests["tanji.1"])
     }
 
+    /// 收款后的「撤销」只回滚刚记的那一笔：流水删掉、已收标记清掉，并提示「已撤销该笔收款」。
+    @MainActor
+    func testUndoPaymentRemovesOnlyTheJustRecordedReceipt() async throws {
+        let model = await loadedModel(makeStore())
+        let savedOrder = await model.saveOrder(SampleOrder.make(id: 1, store: "撤销这一笔", price: 1000, deposit: 200,
+                                                                appt: Format.dayOffset(1) + "T10:00"))
+        XCTAssertTrue(savedOrder)
+        let deposit = Payment(oid: 1, kind: "定金", amount: 200,
+                              at: Format.localString(Date()), method: "微信", note: nil)
+        let added = await model.addPayment(deposit)
+        XCTAssertTrue(added)
+        let undo = model.undoAction(for: deposit)
+        XCTAssertEqual(undo.title, "撤销")
+
+        undo.handler()
+
+        // 提示条里的动作是异步落的：等提示条变成「已撤销该笔收款」。
+        let deadline = Date().addingTimeInterval(3)
+        while model.toastMessage != "已撤销该笔收款" && Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(model.toastMessage, "已撤销该笔收款")
+        XCTAssertEqual(model.payments.count, 0, "刚记的那一笔流水应删掉")
+        let order = try XCTUnwrap(model.order(1))
+        XCTAssertNil(order.depositPaidAt, "已收标记应清掉")
+        XCTAssertEqual(Logic.unDep(order, payments: model.payments), 200, accuracy: 0.001, "待收定金应回来")
+    }
+
+    /// 落盘后那一笔又被撤销掉了：这时再点提示条上的「撤销」不撤，提示「这笔收款已被改动，无法撤销」。
+    @MainActor
+    func testUndoPaymentRefusesWhenTheReceiptWasChangedMeanwhile() async throws {
+        let model = await loadedModel(makeStore())
+        let savedOrder = await model.saveOrder(SampleOrder.make(id: 1, store: "改过的收款", price: 1000, deposit: 200,
+                                                                appt: Format.dayOffset(1) + "T10:00"))
+        XCTAssertTrue(savedOrder)
+        let deposit = Payment(oid: 1, kind: "定金", amount: 200,
+                              at: Format.localString(Date()), method: "微信", note: nil)
+        let added = await model.addPayment(deposit)
+        XCTAssertTrue(added)
+        let undo = model.undoAction(for: deposit)
+        let revoked = await model.revokeReceipt(orderId: 1, kind: "定金")
+        XCTAssertTrue(revoked)
+
+        undo.handler()
+
+        let deadline = Date().addingTimeInterval(3)
+        while model.toastMessage != "这笔收款已被改动，无法撤销" && Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(model.toastMessage, "这笔收款已被改动，无法撤销")
+        XCTAssertEqual(model.payments.count, 0)
+    }
+
+    /// 复制订单：商家、金额、预约时间、联系方式、地点、备注照抄；
+    /// 进度时间、收款痕迹、送审结果、照片、定位都不带，流水也不复制，编号是最大编号加 1。
+    @MainActor
+    func testDuplicateOrderCopiesFieldsAndClearsProgress() async throws {
+        let model = await loadedModel(makeStore())
+        var source = SampleOrder.make(id: 1, store: "要复制的店", price: 1000, deposit: 200,
+                                      appt: "2026-12-20T10:00",
+                                      remindAt: "2026-12-30T09:00",
+                                      location: "中山路 1 号",
+                                      gpsPlace: "31.230400,121.473700", note: "带灯")
+        source.contact = "张店长"
+        source.channel = "某服务商"
+        source.partner = "小李"
+        source.reviewResult = "pass"
+        source.publishedAt = "2026-12-23T09:00"
+        source.expectPayAt = "2027-01-05T00:00"
+        source.photoThumb = "data:image/jpeg;base64,xxx"
+        let savedOrder = await model.saveOrder(source)
+        XCTAssertTrue(savedOrder)
+        let deposit = await model.addPayment(Payment(oid: 1, kind: "定金", amount: 200,
+                                                     at: Format.localString(Date()), method: "微信", note: nil))
+        XCTAssertTrue(deposit)
+
+        let copied = await model.duplicateOrder(id: 1)
+
+        let copy = try XCTUnwrap(copied)
+        XCTAssertEqual(copy.id, 2, "编号取最大编号加 1")
+        XCTAssertEqual(copy.store, "要复制的店")
+        XCTAssertEqual(copy.price, 1000)
+        XCTAssertEqual(copy.deposit, 200)
+        XCTAssertEqual(copy.appt, "2026-12-20T10:00", "预约时间照抄")
+        XCTAssertEqual(copy.contact, "张店长")
+        XCTAssertEqual(copy.channel, "某服务商")
+        XCTAssertEqual(copy.partner, "小李")
+        XCTAssertEqual(copy.location, "中山路 1 号")
+        XCTAssertEqual(copy.note, "带灯")
+        XCTAssertNil(copy.shotAt)
+        XCTAssertNil(copy.submittedAt)
+        XCTAssertNil(copy.depositPaidAt)
+        XCTAssertNil(copy.finalPaidAt)
+        XCTAssertNil(copy.remindAt)
+        XCTAssertNil(copy.publishedAt)
+        XCTAssertNil(copy.expectPayAt)
+        XCTAssertNil(copy.gpsPlace)
+        XCTAssertNil(copy.photoThumb)
+        XCTAssertEqual(copy.reviewResult, "")
+        XCTAssertEqual(model.payments.count, 1, "流水不复制")
+        let stored = try XCTUnwrap(model.order(2))
+        XCTAssertEqual(stored, copy, "副本应留在模型里")
+    }
+
+    /// 存储异常横幅上的两个按钮：「导出备份」把内存里的数据（包括恢复出来的行）导成 JSON；
+    /// 存储还没修好时「重试」不会恢复写入，异常提示继续挂着。
+    @MainActor
+    func testStorageBannerExportAndRetryWhileStillBroken() async throws {
+        let store = makeStore()
+        let order = SampleOrder.make(id: 1, store: "恢复行")
+        try store.persist(Snapshot(content: SnapshotContent(data: AppData(orders: [order])), revision: 1,
+                                   savedAt: Format.isoString(), mode: DataSpace.work.rawValue), mode: .work)
+        let db = try SQLiteDatabase(path: store.databaseURL.path)
+        try db.execute("UPDATE settings SET value='{broken' WHERE scope='work' AND key='json'")
+        defaults.set("{broken", forKey: "tanji_v3_work_json")
+        let model = await loadedModel(store)
+        XCTAssertTrue(model.writeProtected)
+
+        let folder = tempFolder.appendingPathComponent("banner-export", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        model.exportBackupFromBanner(folder: folder)
+        XCTAssertEqual(model.toastMessage, "已保存到「文件 › 探记」")
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        XCTAssertEqual(files.count, 1)
+        XCTAssertTrue(try XCTUnwrap(files.first).hasSuffix(".json"))
+
+        let recovered = await model.retryStorage()
+        XCTAssertFalse(recovered, "存储还没修好，重试不应恢复写入")
+        XCTAssertTrue(model.writeProtected)
+        XCTAssertNotNil(model.storageAlert, "异常提示应继续挂着")
+    }
+
+    /// 存储正常时点「重试」没有副作用：再落一次盘，返回成功。
+    @MainActor
+    func testStorageBannerRetryOnHealthyStoreSucceeds() async {
+        let model = await loadedModel(makeStore())
+        let healthy = await model.retryStorage()
+        XCTAssertTrue(healthy)
+        XCTAssertNil(model.storageAlert)
+    }
+
+    /// 订单页筛选条的五段各带笔数：待拍摄 / 后期中 / 发片中 / 已交付各数各的，总数是全部。
+    @MainActor
+    func testOrderFilterSegmentsCarryCounts() {
+        let orders = [
+            SampleOrder.make(id: 1, store: "待拍甲", shotAt: nil, submittedAt: nil),
+            SampleOrder.make(id: 2, store: "待拍乙", shotAt: nil, submittedAt: nil),
+            SampleOrder.make(id: 3, store: "后期", shotAt: "2026-11-01T11:00", submittedAt: nil),
+            SampleOrder.make(id: 4, store: "发片中"),
+            SampleOrder.make(id: 5, store: "交付", deliverMain: false, deliverSub: false)
+        ]
+        XCTAssertEqual(OrdersView.chipItems(for: orders).map(\.1),
+                       ["全部 5", "待拍摄 2", "后期中 1", "发片中 1", "已交付 1"])
+    }
+
     @MainActor
     func testPaymentSubmissionValidatesBeforeFreezingFirstPayment() async throws {
         let store = makeStore()

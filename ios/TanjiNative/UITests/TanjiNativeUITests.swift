@@ -76,6 +76,12 @@ final class TanjiNativeUITests: XCTestCase {
         XCTFail("找不到可点的「\(text)」")
     }
 
+    /// 新建保存后 App 会在半秒后跳到行程页。等它跳完再点别的标签，
+    /// 否则刚切走又会被它切回行程页。月历右上角的「下个月」是行程页独有的。
+    private func waitForTripJump() {
+        XCTAssertTrue(app.buttons["下个月"].firstMatch.waitForExistence(timeout: 6), "新建保存后应跳到行程页")
+    }
+
     /// 撤销尾款后改备注保存，再重启：已撤销的收款不能被表单里的旧快照写回来。
     func testRevokedReceiptStaysRevokedAfterEditingFromDetail() {
         revokeFinalThenEditNoteAndVerify(fromTrip: false)
@@ -231,6 +237,158 @@ final class TanjiNativeUITests: XCTestCase {
         XCTAssertFalse(button(containing: "收定金").exists, "定金已收后不应再有「收定金」")
         XCTAssertEqual(lone.frame.width, half, accuracy: 1, "只剩尾款时仍占半行")
         XCTAssertEqual(lone.frame.minX, leftEdge, accuracy: 1, "只剩一颗时占左半边")
+    }
+
+    /// 收款表单记完一笔，提示条带「撤销」：点一下只回滚刚记的这一笔（与 Web 版一致）。
+    func testPaymentToastUndoRollsBackTheJustRecordedReceipt() {
+        app.terminate()
+        app.launchArguments = ["-tanji-reset", "-tanji-privacy-visible"]
+        app.launch()
+        openSettledDemoOrder()
+        tapHittable("撤销尾款记录")
+        app.buttons["撤销"].tap()
+        let collect = button(containing: "收尾款")
+        XCTAssertTrue(collect.waitForExistence(timeout: 6))
+        scrollTo(collect)
+        collect.tap()
+        let amount = app.textFields["payment.amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 6))
+        let save = app.buttons["payment.save"]
+        scrollTo(save)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 6), "收款表单应关掉")
+
+        let undo = app.buttons["toast.action"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 4), "收款后的提示条应带「撤销」")
+        XCTAssertEqual(undo.label, "撤销这笔收款")
+        // 提示条能点，但不能把整页都拦住。
+        XCTAssertTrue(app.buttons["关闭"].firstMatch.isHittable, "提示条带按钮时页面其余部分仍应可点")
+        undo.tap()
+        XCTAssertTrue(app.staticTexts["已撤销该笔收款"].waitForExistence(timeout: 4))
+        let restored = button(containing: "收尾款")
+        XCTAssertTrue(restored.waitForExistence(timeout: 6), "撤销后应重新出现「收尾款」")
+        XCTAssertTrue(restored.label.contains("¥1,100"), "实际：\(restored.label)")
+        XCTAssertFalse(app.staticTexts["已结清"].exists)
+    }
+
+    /// 详情页「补记…已收」的提示条同样带「撤销」。
+    func testMarkPaidToastUndoRollsBackTheMarkedReceipt() {
+        app.terminate()
+        app.launchArguments = ["-tanji-reset", "-tanji-privacy-visible"]
+        app.launch()
+        openSettledDemoOrder()
+        tapHittable("撤销尾款记录")
+        app.buttons["撤销"].tap()
+        XCTAssertTrue(button(containing: "补记尾款已收").waitForExistence(timeout: 6))
+
+        tapHittable("补记尾款已收")
+        let undo = app.buttons["toast.action"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 4), "补记后的提示条应带「撤销」")
+        undo.tap()
+        XCTAssertTrue(app.staticTexts["已撤销该笔收款"].waitForExistence(timeout: 4))
+        XCTAssertTrue(button(containing: "补记尾款已收").waitForExistence(timeout: 6), "撤销后应回到可补记")
+        XCTAssertFalse(app.staticTexts["已结清"].exists)
+    }
+
+    /// 详情页右上角「复制订单」：立刻多出一笔新单并打开它的编辑表单；副本不带原单的进度和收款。
+    func testDuplicateOrderFromDetailCreatesACopyAndOpensItForEditing() {
+        app.terminate()
+        app.launchArguments = ["-tanji-reset", "-tanji-privacy-visible"]
+        app.launch()
+        openSettledDemoOrder()
+        app.buttons["order.duplicate"].firstMatch.tap()
+        let toast = app.staticTexts["已复制订单，正在编辑副本"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 4), "复制后应提示正在编辑副本")
+        let store = app.textFields["order.field.store"]
+        XCTAssertTrue(store.waitForExistence(timeout: 6), "复制后应打开副本的编辑表单")
+        XCTAssertEqual(store.value as? String, "老门东火锅·旗舰店", "副本应带上原单的商家")
+
+        // 什么都不改直接保存：副本和原单同一时段，表单只提示冲突、不拦截。
+        let save = app.buttons["order.save"]
+        scrollTo(save)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 8), "保存后编辑表单应关闭")
+
+        // 详情页已切到副本：编号变了，定金和尾款都还能收。
+        let title = app.navigationBars.staticTexts
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "订单 #")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 6))
+        XCTAssertNotEqual(title.label, "订单 #14", "详情页应切到副本，实际：\(title.label)")
+        let deposit = button(containing: "收定金")
+        let final = button(containing: "收尾款")
+        XCTAssertTrue(deposit.label.contains("¥500"), "副本应重新欠定金 500，实际：\(deposit.label)")
+        XCTAssertTrue(final.label.contains("¥1,100"), "副本应重新欠尾款 1,100，实际：\(final.label)")
+
+        // 原单还在：列表里这家店变成两笔。
+        app.buttons["关闭"].firstMatch.tap()
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+                                                    "order.row.", "老门东火锅"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertEqual(rows.count, 2, "复制后同一商家应有两笔")
+    }
+
+    /// 地点有值时详情页才出现「导航」；没填地点就没有。（不真点：点了会离开 App 去开地图。）
+    func testNavigateButtonOnlyShowsWhenTheOrderHasALocation() {
+        app.terminate()
+        app.launchArguments = ["-tanji-reset", "-tanji-privacy-visible"]
+        app.launch()
+        XCTAssertTrue(tabBarButton("订单").waitForExistence(timeout: 12))
+        tabBarButton("订单").tap()
+        app.buttons["order.row.7"].firstMatch.tap()
+        let navigate = app.buttons["order.navigate"].firstMatch
+        let section = app.staticTexts["预约与店铺"].firstMatch
+        // 「预约与店铺」在页面靠下，网格里屏幕外的格子不会实例化：先滚到那一块再断言。
+        scrollTo(section)
+        XCTAssertFalse(navigate.exists, "没填地点不应出现「导航」")
+
+        // 填上地点再看。
+        app.buttons["编辑订单"].tap()
+        let location = app.textFields["order.field.location"]
+        scrollTo(location)
+        location.tap()
+        location.typeText("中山路 1 号")
+        let save = app.buttons["order.save"]
+        scrollTo(save)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 8), "保存后编辑表单应关闭")
+        scrollTo(section)
+        app.swipeUp()
+        XCTAssertTrue(navigate.waitForExistence(timeout: 6), "填了地点应出现「导航」")
+    }
+
+    /// 收款页「最近收款」旁的「导出流水 ›」：点了导出 CSV，提示存到了「文件 › 探记」。
+    func testPayTabExportsFlowsFromRecentSection() {
+        XCTAssertTrue(tabBarButton("收款").waitForExistence(timeout: 12))
+        tabBarButton("收款").tap()
+        let export = app.buttons["pay.export"].firstMatch
+        scrollTo(export)
+        export.tap()
+        XCTAssertTrue(app.staticTexts["已保存到「文件 › 探记」"].waitForExistence(timeout: 4), "应提示导出成功")
+    }
+
+    /// 行程页左右滑切日：左滑去后一天，右滑回今天。在月历上滑，避开「未来 7 天」横条。
+    func testTripPageSwipesBetweenDays() {
+        XCTAssertTrue(tabBarButton("行程").waitForExistence(timeout: 12))
+        tabBarButton("行程").tap()
+        let today = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "今日行程")).firstMatch
+        XCTAssertTrue(today.waitForExistence(timeout: 6), "刚进行程页选中今天")
+        // 往下滚一点，让月历落到屏幕上部三分之一。
+        app.swipeUp()
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date()))!
+        let prefix = "\(calendar.component(.month, from: tomorrow))月\(calendar.component(.day, from: tomorrow))日 · 周"
+        let tomorrowTitle = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+
+        // 快滑：慢吞吞的拖动不算切日（0.8 秒内滑完才算）。
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.3)),
+                   withVelocity: .fast, thenHoldForDuration: 0.1)
+        XCTAssertTrue(tomorrowTitle.waitForExistence(timeout: 4), "左滑后应切到明天")
+
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.3)),
+                   withVelocity: .fast, thenHoldForDuration: 0.1)
+        XCTAssertTrue(today.waitForExistence(timeout: 4), "右滑后应回到今天")
     }
 
     private func openSettledDemoOrder() {        XCTAssertTrue(tabBarButton("订单").waitForExistence(timeout: 12))
@@ -526,9 +684,10 @@ final class TanjiNativeUITests: XCTestCase {
         XCTAssertTrue(save.isHittable, "应能滚到保存按钮")
 
         save.doubleTap()
-        // 「今日安排」在表单底下也查得到，要等表单真正收起来再去点底部标签。
         XCTAssertTrue(app.buttons["取消"].firstMatch.waitForNonExistence(timeout: 8), "保存后表单应关闭")
-        XCTAssertTrue(app.staticTexts["今日安排"].waitForExistence(timeout: 4), "保存后应回到首页")
+        // 新建保存后会跳到行程页（月历右上角的「下个月」是行程页独有的）。
+        waitForTripJump()
+        XCTAssertTrue(app.buttons["下个月"].firstMatch.waitForExistence(timeout: 4), "新建保存后应跳到行程页")
 
         tabBarButton("订单").tap()
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
@@ -598,6 +757,7 @@ final class TanjiNativeUITests: XCTestCase {
         save.tap()
         XCTAssertTrue(toast.waitForExistence(timeout: 6), "多账号建单应提示建了几笔")
         XCTAssertTrue(save.waitForNonExistence(timeout: 8), "保存后表单应关闭")
+        XCTAssertTrue(app.buttons["下个月"].firstMatch.waitForExistence(timeout: 4), "新建保存后应跳到行程页")
 
         tabBarButton("订单").tap()
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
@@ -704,6 +864,7 @@ final class TanjiNativeUITests: XCTestCase {
         }
         save.tap()
         XCTAssertTrue(app.buttons["取消"].firstMatch.waitForNonExistence(timeout: 8), "保存后表单应关闭")
+        waitForTripJump()
 
         tabBarButton("订单").tap()
         let row = app.buttons.matching(

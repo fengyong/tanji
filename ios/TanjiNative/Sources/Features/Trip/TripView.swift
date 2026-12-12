@@ -5,8 +5,7 @@ import SwiftUI
 /// 信息结构与文案逐句对齐 Web 版 `src/app/views/trip.js`：
 ///   顶栏 → 账号筛选条 → 月历网格 → 未来 7 天 → 当日行程 → 本月全部档期。
 ///
-/// 与 Web 版的两处差异（原生能力边界内）：
-///   - Web 的「左右滑动切日」是触摸手势，原生改用「点日期 / 未来 7 天横条 / 上月下月」完成同样的切日；
+/// 与 Web 版的一处差别：
 ///   - Web 的「分享当日」是 canvas 生成 PNG 再弹分享面板，原生用 `ImageRenderer` 画同一张版面
 ///     （`ScheduleShareSheet`），同样先预览再分享，不含金额。
 ///
@@ -33,6 +32,8 @@ struct TripView: View {
     }
 
     @State private var sheet: Sheet?
+    /// 左右滑的起点时间（DragGesture.Value 不带起点时间，得在 onChanged 里记下，onEnded 才算得出滑了多久）。
+    @State private var swipeStartTime: Date?
 
     var body: some View {
         ZStack {
@@ -42,8 +43,12 @@ struct TripView: View {
                     header
                     AccountFilterBar()
                     monthCard
+                        .simultaneousGesture(DragGesture(minimumDistance: 40)
+                            .onChanged(swipeChanged).onEnded(shiftBySwipe))
                     weekSection
                     daySection
+                        .simultaneousGesture(DragGesture(minimumDistance: 40)
+                            .onChanged(swipeChanged).onEnded(shiftBySwipe))
                     monthAllSection
                 }
                 .padding(.horizontal, 18)
@@ -90,8 +95,7 @@ struct TripView: View {
 
     /// 导航大标题由系统导航栏承担，这里只放标题说不完的那句话。
     private var header: some View {
-        // 原生版没有「左右滑动切日」手势（见文件头注释），别再写会让人去滑的提示。
-        ScreenIntro(subtitle: "点日期查看当天安排 ·「未来 7 天」横条可左右滑")
+        ScreenIntro(subtitle: "左右滑动切日 · 点日期查看当天安排")
     }
 
     // MARK: - 月历网格
@@ -507,6 +511,29 @@ struct TripView: View {
         if parts.year != year || parts.month != month {
             model.tripMonth = date
         }
+    }
+
+    /// 左右滑切到前一天 / 后一天（对应 Web 版的 tripSwipeStep + shiftTripDay）：横向位移 ≥ 56、纵向 ≤ 48、
+    /// 横向 ≥ 纵向 × 1.35、0.8 秒内滑完才算；左滑去后一天，右滑回前一天，跨月自动翻页。
+    /// 只挂在月历和当日行程两块上：从「未来 7 天」横条、账号筛选条上起手的滑动是它们自己的滚动，不切日。
+    private func swipeChanged(_ value: DragGesture.Value) {
+        if swipeStartTime == nil { swipeStartTime = value.time }
+    }
+
+    private func shiftBySwipe(_ value: DragGesture.Value) {
+        let dx = value.translation.width
+        let dy = value.translation.height
+        let started = swipeStartTime ?? value.time
+        swipeStartTime = nil
+        guard value.time.timeIntervalSince(started) <= 0.8,
+              abs(dx) >= 56, abs(dy) <= 48, abs(dx) >= abs(dy) * 1.35 else { return }
+        shiftDay(dx < 0 ? 1 : -1)
+    }
+
+    private func shiftDay(_ step: Int) {
+        guard let date = Format.parseDay(model.selectedDay),
+              let shifted = Format.businessCalendar.date(byAdding: .day, value: step, to: date) else { return }
+        selectDay(Format.dayString(shifted))
     }
 
     /// 上月 / 下月；选中日尽量保持在同一个「几号」（对应 Web 的 mnav 动作）。

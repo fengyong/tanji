@@ -28,13 +28,17 @@ struct ToastHost: View {
     var body: some View {
         ZStack {
             if let toast = model.toastMessage, isActive {
-                ToastOverlay(message: toast)
+                ToastOverlay(message: toast,
+                             actionTitle: model.toastAction?.title,
+                             action: model.toastAction?.handler)
                     .padding(.top, 8 + topInset)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .allowsHitTesting(false)
+        // 带动作按钮（如「撤销」）的提示条要能点：这时由当前这一层宿主接收点击。
+        // 普通提示和其它宿主照旧不拦截点击。
+        .allowsHitTesting(model.toastAction != nil && isActive)
         .onAppear { if tab == nil { nav.registerToastHost(hostID) } }
         .onDisappear { if tab == nil { nav.unregisterToastHost(hostID) } }
         .animation(.easeInOut(duration: 0.2), value: model.toastMessage)
@@ -48,6 +52,9 @@ struct ToastHost: View {
 /// 玻璃用品牌墨绿着色，是为了在任意内容上都保住白字的对比度。
 struct ToastOverlay: View {
     let message: String
+    /// 右侧的动作按钮（如收款后的「撤销」）；nil = 只有文字。
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
 
     /// 玻璃对照模式：不加品牌墨绿着色，露出系统玻璃原色（仅 Debug 调试入口）。
     private var isPlainGlass: Bool {
@@ -59,17 +66,33 @@ struct ToastOverlay: View {
     }
 
     var body: some View {
-        Text(message)
-            .font(Theme.body(13, weight: .semibold))
-            .foregroundStyle(isPlainGlass ? Theme.ink : Theme.onHero)
-            .multilineTextAlignment(.center)
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 11)
-            .frame(maxWidth: 340)
-            .toastSurface(plainGlass: isPlainGlass)
-            .padding(.horizontal, 24)
+        HStack(spacing: 12) {
+            Text(message)
+                .font(Theme.body(13, weight: .semibold))
+                .foregroundStyle(isPlainGlass ? Theme.ink : Theme.onHero)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            if let actionTitle, let action {
+                // 字色照 Web 版的 .toast-act（#F3B493）；带按钮时上下内边距收窄，整条高度基本不变。
+                Button(action: action) {
+                    Text(actionTitle)
+                        .font(Theme.body(13, weight: .bold))
+                        .foregroundStyle(Color(hex: "#F3B493"))
+                        .padding(.vertical, 4)
+                        .padding(.horizontal, 2)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
+                .accessibilityIdentifier("toast.action")
+                .accessibilityLabel("撤销这笔收款")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, action == nil ? 11 : 7)
+        .frame(maxWidth: 340)
+        .toastSurface(plainGlass: isPlainGlass)
+        .padding(.horizontal, 24)
     }
 }
 
