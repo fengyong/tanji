@@ -72,28 +72,55 @@ struct OrderDetailView: View {
     }
 
     var body: some View {
-        ZStack {
-            ScreenBackground()
-            PageScroll {
-                VStack(alignment: .leading, spacing: 0) {
-                    hero
-                    statusChips
-                    overdueBanner
-                    milestoneSection
-                    nextActions
-                    if !(current.submittedAt ?? "").isEmpty {
-                        reviewSection
+        NavigationStack {
+            ZStack {
+                ScreenBackground()
+                PageScroll {
+                    VStack(alignment: .leading, spacing: 0) {
+                        hero
+                        statusChips
+                        overdueBanner
+                        milestoneSection
+                        nextActions
+                        if !(current.submittedAt ?? "").isEmpty {
+                            reviewSection
+                        }
+                        paymentSection
+                        remindSection
+                        if current.settleVia == "douyin" { expectSection }
+                        infoSection
+                        if !current.note.isEmpty { noteSection }
+                        deleteButton
                     }
-                    paymentSection
-                    remindSection
-                    if current.settleVia == "douyin" { expectSection }
-                    infoSection
-                    if !current.note.isEmpty { noteSection }
-                    deleteButton
-                }
 
-                .padding(.horizontal, 20)
-                .padding(.bottom, 34)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 34)
+                }
+            }
+            // 提示条宿主挂在导航栈内容里：它落在导航栏下方而不是压住导航栏。
+            .toastHost()
+            // 存储异常横幅挂在导航栏下方、所有内容上方。
+            .storageAlertBar()
+            .navigationTitle("订单 #\(current.id)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // 系统标准的关闭按钮：和设置页一致，用叉号而不是写着「关闭」的文字。
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel("关闭")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showEdit = true
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                    }
+                    .accessibilityLabel("编辑订单")
+                }
             }
         }
         .sheet(item: $showPayment) { target in
@@ -124,9 +151,6 @@ struct OrderDetailView: View {
                 }
             }
         }
-        // 详情页自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住。
-        .storageAlertBar()
-        .toastHost()
         .alert(alertTitle, isPresented: alertBinding) {
             switch alertState {
             case .deleteOrder:
@@ -168,32 +192,20 @@ struct OrderDetailView: View {
 
     // MARK: - 抬头
 
+    /// 抬头：商家名 + 「类型 · 联系方式」。关闭和编辑在系统导航栏上，店名占满整行，
+    /// 长店名不再被两个按钮挤得折行；往下滚的时候关闭和编辑也一直在手边。
     private var hero: some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("ORDER / #\(current.id)")
-                    .font(Theme.body(10, weight: .heavy))
-                    .tracking(1.6)
-                    .foregroundStyle(Theme.sub)
-                Text(current.store)
-                    .font(Theme.display(26))
-                    .foregroundStyle(Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(heroSubtitle)
-                    .font(Theme.body(11))
-                    .foregroundStyle(Theme.sub)
-            }
-            Spacer(minLength: 0)
-            HStack(spacing: 7) {
-                IconButton(systemName: "square.and.pencil", accessibility: "编辑订单") {
-                    showEdit = true
-                }
-                IconButton(systemName: "xmark", accessibility: "关闭") {
-                    dismiss()
-                }
-            }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(current.store)
+                .font(Theme.display(26))
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(heroSubtitle)
+                .font(Theme.body(11))
+                .foregroundStyle(Theme.sub)
         }
-        .padding(.top, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 12)
         .padding(.bottom, 12)
         // 抬头高度上报给提示条：提示条落在商家名下方。
         .toastTopAnchor()
@@ -603,10 +615,17 @@ struct OrderDetailView: View {
         }
     }
 
+    /// 点「合格 / 不合格」：和当前结果不同就标记；点到的正是当前结果就清掉（与 Web 版 set-review 一致）。
     private func setReview(_ value: String) {
+        // 要写进去的值在 Task 外先定：落盘后 current 会跟着变，到时再比就分不出点的是不是原来的那个。
+        let target = current.reviewResult == value ? "" : value
         Task {
-            if await model.setReviewResult(orderId: current.id, value: value) {
-                model.showToast(value == "pass" ? "已标记合格" : "已标记不合格")
+            if await model.setReviewResult(orderId: current.id, value: target) {
+                switch target {
+                case "pass": model.showToast("已标记合格")
+                case "fail": model.showToast("已标记不合格")
+                default: model.showToast("已清除送审结果")
+                }
             }
             changed()
         }
@@ -638,17 +657,18 @@ struct OrderDetailView: View {
         let depositDue = Logic.unDep(current, payments: model.payments)
         let finalDue = Logic.unFin(current, payments: model.payments)
         VStack(spacing: 9) {
-            if depositDue > 0 {
-                OrderPaymentActionButton(title: "收定金", amount: depositDue, tint: Theme.blue) {
-                    showPayment = OrderPaymentTarget(kind: "定金")
+            if depositDue > 0 || finalDue > 0 {
+                // 定金、尾款并排各占一半，和下面「补记 / 撤销」那一行对齐，不再一颗占一整行。
+                // 字号放大到并排放不下时，退回竖着叠、各占整行。
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 9) {
+                        collectButtons(depositDue: depositDue, finalDue: finalDue, sideBySide: true)
+                    }
+                    VStack(spacing: 9) {
+                        collectButtons(depositDue: depositDue, finalDue: finalDue, sideBySide: false)
+                    }
                 }
-            }
-            if finalDue > 0 {
-                OrderPaymentActionButton(title: "收尾款", amount: finalDue, tint: Theme.green) {
-                    showPayment = OrderPaymentTarget(kind: "尾款")
-                }
-            }
-            if depositDue <= 0 && finalDue <= 0 {
+            } else {
                 Text("款项已全部结清")
                     .font(Theme.body(14, weight: .bold))
                     .foregroundStyle(Theme.green)
@@ -658,6 +678,27 @@ struct OrderDetailView: View {
             receiptToggles
         }
         .padding(.top, 10)
+    }
+
+    /// 按缺口生成「收定金 / 收尾款」：定金在前、尾款在后。并排时缺的那颗留空位，另一颗不会被拉成整行。
+    @ViewBuilder
+    private func collectButtons(depositDue: Double, finalDue: Double, sideBySide: Bool) -> some View {
+        if depositDue > 0 {
+            OrderPaymentActionButton(title: "收定金", amount: depositDue, tint: Theme.blue, singleLine: sideBySide) {
+                showPayment = OrderPaymentTarget(kind: "定金")
+            }
+        }
+        if finalDue > 0 {
+            OrderPaymentActionButton(title: "收尾款", amount: finalDue, tint: Theme.green, singleLine: sideBySide) {
+                showPayment = OrderPaymentTarget(kind: "尾款")
+            }
+        }
+        if sideBySide && (depositDue > 0) != (finalDue > 0) {
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 42)
+                .accessibilityHidden(true)
+        }
     }
 
     /// 撤销 / 补记（对应 Web 编辑表单的收款记录按钮）。
@@ -1048,6 +1089,8 @@ private struct OrderPaymentActionButton: View {
     let title: String
     let amount: Double
     let tint: Color
+    /// 和另一颗并排时标签只许一行：放不下就略微缩字，不折行把按钮撑高。
+    var singleLine = false
     let action: () -> Void
 
     @EnvironmentObject private var model: AppModel
@@ -1057,12 +1100,14 @@ private struct OrderPaymentActionButton: View {
             HStack(spacing: 6) {
                 Text(title)
                     .font(Theme.body(14, weight: .bold))
+                    .lineLimit(singleLine ? 1 : nil)
+                    .minimumScaleFactor(singleLine ? 0.8 : 1)
                 MoneyText(value: amount, masked: model.privacyHidden,
                           font: Theme.body(15, weight: .heavy), color: Theme.onHero)
             }
             .foregroundStyle(Theme.onHero)
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 52)
+            .frame(minHeight: 42)
             .background(tint, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
         }
         .frame(minHeight: 44)
@@ -1079,65 +1124,44 @@ private struct OrderAccountPickerSheet: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        ZStack {
-            ScreenBackground()
-            PageScroll {
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack(alignment: .center, spacing: 10) {
-                        Text("改挂账号")
-                            .font(Theme.display(20))
-                            .foregroundStyle(Theme.ink)
-                        Spacer(minLength: 0)
-                        // 弹层默认可以下滑关闭，但给一个明确的关闭按钮才不靠猜。
-                        IconButton(systemName: "xmark", accessibility: "关闭") {
-                            dismiss()
-                        }
-                    }
-                    .padding(.top, 18)
-                    .padding(.bottom, 4)
+        // 只是点选一项：没有主操作，点中哪行就改挂并关掉弹层。
+        FormSheet(title: "改挂账号", onCancel: { dismiss() }, confirmTitle: nil) {
+            Section {
+                Button {
+                    onPick(nil)
+                    dismiss()
+                } label: {
+                    pickerRow(name: "未指定", account: nil)
+                }
+                .buttonStyle(.pressable)
+                ForEach(model.accounts) { account in
                     Button {
-                        onPick(nil)
+                        onPick(account.id)
                         dismiss()
                     } label: {
-                        pickerRow(name: "未指定", account: nil)
+                        pickerRow(name: account.name, account: account)
                     }
-                    .frame(minHeight: 44)
                     .buttonStyle(.pressable)
-                    ForEach(model.accounts) { account in
-                        Button {
-                            onPick(account.id)
-                            dismiss()
-                        } label: {
-                            pickerRow(name: account.name, account: account)
-                        }
-                        .frame(minHeight: 44)
-                        .buttonStyle(.pressable)
-                    }
                 }
-
-                .padding(.horizontal, 20)
-                .padding(.bottom, 30)
             }
         }
+        .presentationDetents([.large])
     }
 
+    /// 一行一个选项，行尾给当前挂着的账号打勾。行底色、分隔线由 FormSheet 负责。
     private func pickerRow(name: String, account: Account?) -> some View {
         HStack(spacing: 10) {
             AccountBadge(account: account)
             Text(name)
-                .font(Theme.body(14, weight: .bold))
+                .font(Theme.body(17))
                 .foregroundStyle(Theme.ink)
             Spacer(minLength: 0)
             if currentAccountId == account?.id {
                 Image(systemName: "checkmark")
-                    .font(Theme.body(13, weight: .bold))
+                    .font(Theme.body(13, weight: .semibold))
                     .foregroundStyle(Theme.brand)
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line, lineWidth: 1))
     }
 }
 

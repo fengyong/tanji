@@ -7,8 +7,8 @@ import SwiftUI
 ///
 /// 与 Web 版的两处差异（原生能力边界内）：
 ///   - Web 的「左右滑动切日」是触摸手势，原生改用「点日期 / 未来 7 天横条 / 上月下月」完成同样的切日；
-///   - Web 的「分享当日」是 canvas 生成 PNG 再弹分享面板，原生没有对应服务，
-///     改用系统分享（纯文本，不含金额）。
+///   - Web 的「分享当日」是 canvas 生成 PNG 再弹分享面板，原生用 `ImageRenderer` 画同一张版面
+///     （`ScheduleShareSheet`），同样先预览再分享，不含金额。
 ///
 /// 状态：`model.tripMonth`（当前月份）与 `model.selectedDay`（当前选中日）由本页读写，
 /// 与 Web 版 `ui.vMon` / `ui.selDay` 一一对应。
@@ -20,12 +20,14 @@ struct TripView: View {
         case detail(Order)
         case edit(Order)
         case newOrder
+        case share
 
         var id: String {
             switch self {
             case .detail(let order): return "detail-\(order.id)"
             case .edit(let order): return "edit-\(order.id)"
             case .newOrder: return "new"
+            case .share: return "share"
             }
         }
     }
@@ -57,13 +59,17 @@ struct TripView: View {
             case .newOrder:
                 // 带上行程页选中的日期：在日历上挑了别的日子再点「+」，存下来的还是今天就错了。
                 OrderFormView(order: nil, presetAppt: OrderFormView.presetAppt(onDay: model.selectedDay))
+            case .share:
+                ScheduleShareSheet(day: model.selectedDay, orders: scopedOrders)
             }
         }
         .navigationTitle("行程")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                ShareLink(item: shareText) {
+                Button {
+                    sheet = .share
+                } label: {
                     Image(systemName: "square.and.arrow.up")
                 }
                 .accessibilityLabel("分享行程")
@@ -265,7 +271,9 @@ struct TripView: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                ShareLink(item: shareText) {
+                Button {
+                    sheet = .share
+                } label: {
                     Text("分享当日 ›")
                         .font(Theme.body(11, weight: .bold))
                         .foregroundStyle(Theme.brandInk)
@@ -487,11 +495,6 @@ struct TripView: View {
             return "已逾期"
         }
         return Logic.payOf(order, payments: model.payments)
-    }
-
-    /// 分享文案（不含金额，与 Web 的分享图口径一致）。
-    private var shareText: String {
-        ScheduleShare.text(day: model.selectedDay, orders: scopedOrders)
     }
 
     // MARK: - 动作

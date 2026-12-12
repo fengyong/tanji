@@ -78,7 +78,8 @@ struct StatsView: View {
             ScreenBackground()
             PageScroll(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    ScreenIntro(subtitle: "看清收入，也看清还有多少没收回来。")
+                    // 不写标语：大标题已经说明这一页是什么，这里只留间距。
+                    ScreenIntro()
 
                     AccountFilterBar()
 

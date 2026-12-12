@@ -144,6 +144,12 @@ Logic.isMoneyAmount(Double) -> Bool         // 金额最多两位小数
 Logic.moneyCents / Logic.orderMoney / Logic.paymentSpec
 ```
 
+金额**输入**一律只收整数、用 `.numberPad`（用户 2026-12-12 定，与 Web 版「最多两位小数」不同）：
+订单表单 `OrderFormView.parseMoney` / `OrderFormView.moneyCents(text:existing:blankZero:)`、
+收款表单 `PaymentFormView.parseAmount`、勋章门槛在 `SettingsView.saveMedalRules` 里按 `Int` 解析。
+读旧数据和导入备份仍走 `Logic.moneyCents` / `isMoneyAmount`（接受两位小数），别改成只收整数。
+没改动的金额沿用原值：编辑订单时输入框文字等于原金额、收款表单预填的待收额原样确认，都不过整数校验。
+
 ## 3. 格式化（`Sources/Logic/Format.swift`）
 
 ```swift
@@ -198,6 +204,7 @@ await model.assignOrders(ids: Set<Int>, to: Int) -> Bool     // 把勾选的订�
 await model.assignUnassigned(to: Int)  // 全部未指定的一把改挂（现在没有调用方，改挂走 assignOrders）
 model.nextAccountId() / nextOrderId()
 await model.saveOrder(Order) / deleteOrder(Int) -> Bool
+await model.saveOrders([Order], discarding: [Int]) -> Bool   // 多账号新建拆单：整批一次落盘；discarding 是上次提交失败留在内存里的那批 id，这次没再用到的先摘掉
 await model.advance(order, field: .shot/.submitted/.short/.long) -> Bool
 await model.toggleReceipt(orderId:, kind: "定金"/"尾款") -> Bool
 await model.revokeReceipt(orderId:, kind: "定金"/"尾款") -> Bool   // 撤销这一期全部痕迹（流水 + 旧标记），部分收款也能撤
@@ -244,10 +251,12 @@ nav.selectedTab          // 当前标签页（AppTab：home/trip/orders/pay/stat
     隐藏状态跨启动保留，上一个用例留下的会影响下一个；要「金额可见」开头的用例带上后者。两个都给时以隐藏为准。
   - `-tanji-notify-denied`：把通知中心换成「系统权限已被拒」的假实现（XCUITest 没法重置通知权限）。
   - `-tanji-tab N` / `-tanji-settings` / `-tanji-form`：启动后直接落到某个 Tab / 打开设置 / 弹出新建预约表单。
+  - `-tanji-import`：和 `-tanji-settings` 一起给，打开设置后直接弹出「恢复 JSON 备份」预览
+    （系统文件选择器自动化点不进去，截图自测用）。
   - `-tanji-export` / `-tanji-toast` / `-tanji-toast-clear`：导出三份备份 / 立刻弹一条提示条（后者不着色，核对玻璃用）。
 - 定位元素**优先用 `accessibilityIdentifier`**：`order.row.<id>`、`export.json` 等。
   当前可用的标识：
-  `order.row.<id>`、`order.field.store` / `order.field.price`、`order.save`、`export.<kind>`、
+  `order.row.<id>`、`order.field.store` / `order.field.price`、`order.save`、`order.account.<id>`（新建表单的账号药丸）、`order.account.multiHint`（选中两个以上账号时的拆单提示）、`share.preview.image`（分享预览图）、`share.confirm`（分享 / 保存图片）、`export.<kind>`、
   `account.add`、`account.row.<id>`、`account.field.name` / `account.field.phone` / `account.field.douyin`、
   `account.level.Lv.5` / `account.level.Lv.6` / `account.level.Lv.7`、`account.save`、
   `medal.busyOrders` / `medal.salesAmount` / `medal.hotOrders` / `medal.aceAmount`、`medal.save`、
@@ -374,7 +383,8 @@ WrapLayout(spacing: 6, lineSpacing: 6) { ... }   // 标签行折行（Sources/De
 
 ## 5.3 表单弹层（`Sources/Design/FormSheet.swift`）
 
-订单、收款、催收跟进、到账日、账号五个表单弹层都是「系统导航栏 + 内嵌分组列表」，外壳统一用 `FormSheet`。
+订单、收款、催收跟进、到账日、账号五个表单，加上改挂账号、批量改挂、恢复备份、数据结构说明、行程分享预览五个弹层，
+都是「系统导航栏 + 内嵌分组列表」，外壳统一用 `FormSheet`。
 用户明确要的是正宗 iOS 风格，不要再改回自绘顶栏 + 下划线平铺行。
 
 - **导航栏**：左「取消」· 标题居中 · 右主操作（加粗）。主操作的可访问性标识用 `confirmIdentifier` 传
@@ -389,14 +399,30 @@ WrapLayout(spacing: 6, lineSpacing: 6) { ... }   // 标签行折行（Sources/De
 - **不写装饰性的分组小标题**（「去哪拍」「什么时候 · 怎么结」这类只把字段名重说一遍的都算）。
   字段自己说不清时用 Section footer。
 - **选项少的单选直接摆出来**（`FormChoiceChip` + `WrapLayout`），不用 `Menu` / `Picker` 让用户多点一下。
-  「账号归属」只能在已有账号里选，没有「未指定」；「结算方式」「送审结果」同样是摆出来的单选。
+  「账号归属」只能在已有账号里选，没有「未指定」；新建时可多选（选中的每个账号各建一笔独立订单，编号连续；选中的药丸带对勾，标签行右侧写「可多选」，选中两个以上时下面提示「保存后给这 N 个账号各建一笔订单」），编辑时仍是单选。「结算方式」「送审结果」同样是摆出来的单选。
   选项多且文字短的（「类型」16 个）才用原生 `Picker` 行。
 - **一行放不下的内容别硬塞**：insetGrouped 每行内容宽约 320pt（393pt 机型），超宽的行系统会居中摆放，
   左右各凸出一截、和上下行对不齐（2026-12-09「预约时间」实测）。`FormFieldRow` 只适合「短标签 + 窄控件」；
   标签加多个控件 / 药丸放不进一行时，标签独占一行、控件另起一行
   （订单表单的 `appointmentRow` / `providerBlock` / `settleViaBlock`，收款表单的 `paidAtRow`）。日期和时间保持两个独立的紧凑 `DatePicker`：
   UI 测试按系统标签「日期选择器」定位，合并成一个会找不到。
-- **关闭按钮是「取消」**：UI 测试里关这五个表单找 `app.buttons["取消"]`。设置页、订单详情仍是自绘顶栏的「关闭」。
+- **关闭按钮是「取消」**：UI 测试里关这些表单找 `app.buttons["取消"]`。没有主操作的弹层传 `confirmTitle: nil`
+  （改挂账号、批量改挂、恢复备份）；信息类弹层用叉号：`cancelTitle: "关闭", cancelSystemImage: "xmark"`（数据结构说明）。
+- **会替换数据的操作不放导航栏**：批量改挂的「改挂选中的 N 笔」、恢复备份的「确认替换并恢复」钉在底部，
+  用 `.safeAreaInset(edge: .bottom)` 挂在 `FormSheet` 外面，底板 `.regularMaterial`。
+- **行程分享是一张图片**（`Features/Trip/ScheduleShareSheet.swift`）：`ImageRenderer` 把 1080pt 宽的版面渲染成
+  2160px 的 PNG，颜色、字号全部写死（不跟深色模式、文字大小变）；先预览，再点钉在底部的 `ShareLink`
+  「分享 / 保存图片」，文件名「拍摄行程-YYYY-MM-DD.png」。不含金额。首页分享今天，行程页分享选中日。
+- **订单详情和设置页是系统导航栏**：详情标题「订单 #N」，左边叉号（标签「关闭」）、右边「编辑订单」；
+  店名抬头放在内容里占满整行。提示条宿主（`toastHost()`）和 `storageAlertBar()` 挂在导航栈里面的内容上。
+- **不写标语式的副标题**（「钱要收回，过程也要留得清。」这类只重复页面用途的句子）；
+  说明行只放信息（首页的日期和数量、订单页的笔数）或操作提示。
+- **分组列表里屏幕外的行不会实例化**：UI 测试找第二屏的输入框要先滚到它出现再断言（详情拨号用例）。
+- **收款卡片的跟进状态整行可点**，行尾是不带底色的「记一次跟进」文字链接；这五个字 UI 测试按包含匹配。
+- **详情页的「收定金 / 收尾款」并排各占一半**（用户 2026-12-12 定：通栏的大按钮太大，与 Web 版一颗占一行不同）：
+  42pt 高，和下面「补记 / 撤销」一行对齐；只剩一颗时占左半边，不撑回整行。
+  字号放大到并排放不下时（`ViewThatFits`）退回竖着叠、各占整行。按钮上仍带金额，按文案包含匹配。
+- **每日实收图在没有实收时显示 `EmptyState`**，不画空图，也不显示全 0 的摘要格。
 - `.toastHost()` 由 `FormSheet` 挂在 List 上（提示条落在导航栏下方），表单不要再挂一次；
   `keyboardDoneOverlay(focused:)`、`storageAlertBar()`、`interactiveDismissDisabled`、`.alert` 挂在 `FormSheet` 外层。
 - `listRowBackground(Theme.card)` 挂在内容上会透传给 footer；页脚要露出纸色底时，在页脚的 `Text` 上加 `.listRowBackground(Color.clear)`。
@@ -491,9 +517,12 @@ struct DocumentPicker: UIViewControllerRepresentable {
 }
 ```
 
+详情页「送审结果」点到的是当前结果就清掉，提示「已清除送审结果」（与 Web 版 set-review 一致）。
+
 弹层统一用 `.sheet(item:)` / `.sheet(isPresented:)` 呈现，内部 `@Environment(\.dismiss) private var dismiss` 关闭。
 其中 `OrderFormView` / `PaymentFormView` / `RemindLogView` / `ExpectPayView` / `AccountFormView` 的界面层是
-`FormSheet`（见 5.3）；这几个 `init` 签名和回调不变。
+`FormSheet`（见 5.3）；`AssignAccountView` / `ImportBackupView` / `SettingsSchemaView` 和详情里的改挂账号弹层也是。
+这些 `init` 签名和回调不变。
 
 ## 8. Web 版对应源码（写界面前必读）
 

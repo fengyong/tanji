@@ -4,9 +4,12 @@ import SwiftUI
 ///
 /// 界面层已换成 `FormSheet`（系统导航栏 + 内嵌分组列表），字段、校验与保存流程的口径没变。
 /// 字段与校验口径对应 Web 版 `src/app/order-forms.js`：
-///   - 金额用字符串输入，保存时按 Web 的 `moneyCents` 规则校验（最多两位小数、定金 ≤ 总价）；
+///   - 金额用字符串输入，保存时只收非负整数（定金 ≤ 总价）。用户 2026-12-12 定：金额不要小数，
+///     这一点和 Web 版的「最多两位小数」不同。编辑时没改动的金额沿用原值，历史数据里带小数的照样能存；
 ///   - 预约时间用 DatePicker，保存成 'YYYY-MM-DDTHH:mm'；
 ///   - 排期重叠只提示不拦截（与 Web 一致）。
+///   - 多账号时新建可一次选中多个账号，每个账号各生成一笔编号连续的独立订单（对应 Web 版 saveOrder 的拆单）；
+///     编辑时账号仍是单选。
 struct OrderFormView: View {
     let order: Order?
     var presetAppt: String?
@@ -29,7 +32,11 @@ struct OrderFormView: View {
     @State private var providerCustom = ""
     @State private var partner = ""
     @State private var location = ""
+    /// 编辑时选中的账号（单选）。
     @State private var accountId: Int?
+    /// 新建时选中的账号（可多选：每个账号各生成一笔独立订单）。
+    /// nil = 还没点过，沿用默认选中；空集合 = 连默认的那个也点掉了，保存时会被「请至少选择一个账号」拦下。
+    @State private var pickedAccountIds: Set<Int>?
     @State private var note = ""
     @State private var reviewResult = ""
     /// 表单里的弹窗：校验 / 落盘失败提示、撤销收款（订单 id + 类型）/ 放弃未保存的修改。
@@ -37,9 +44,9 @@ struct OrderFormView: View {
     @State private var formAlert: FormAlert?
     /// 正在落盘：提交按钮点了之后到弹层关掉之前，不再接受第二次点击。
     @State private var saving = false
-    /// 新建订单首次提交时分配的 id：写盘失败后内存里已经有这张单，重试必须沿用同一个 id，
-    /// 否则每点一次重试就多一张单。
-    @State private var pendingCreatedId: Int?
+    /// 新建订单首次提交时分配的那批 id（多账号拆单时每个账号一个）：写盘失败后内存里已经有这几张单，
+    /// 重试必须沿用同一批 id，否则每点一次重试就多出几张单。
+    @State private var pendingCreatedIds: [Int] = []
     /// 正在编辑的金额输入框：数字键盘没有回车键，靠键盘上方的「完成」浮钮收起。
     @FocusState private var moneyField: MoneyField?
 
@@ -148,7 +155,7 @@ struct OrderFormView: View {
                     }
                 FormFieldRow("总价（¥）") {
                     TextField(model.privacyHidden ? "¥✱✱✱" : "0", text: priceBinding)
-                        .keyboardType(.decimalPad)
+                        .keyboardType(.numberPad)
                         .multilineTextAlignment(.trailing)
                         .font(Theme.body(17))
                         .foregroundStyle(Theme.ink)
@@ -157,8 +164,8 @@ struct OrderFormView: View {
                         .focused($moneyField, equals: .price)
                 }
                 FormFieldRow("定金（¥）") {
-                    TextField(model.privacyHidden ? "¥✱✱✱" : "0 表示未约定定金", text: depositBinding)
-                        .keyboardType(.decimalPad)
+                    TextField(model.privacyHidden ? "¥✱✱✱" : "0", text: depositBinding)
+                        .keyboardType(.numberPad)
                         .multilineTextAlignment(.trailing)
                         .font(Theme.body(17))
                         .foregroundStyle(Theme.ink)
@@ -167,8 +174,10 @@ struct OrderFormView: View {
                 }
                 conflictRow
             } footer: {
-                Text(moneyHelpText)
-                    .listRowBackground(Color.clear)
+                if let moneyHelpText {
+                    Text(moneyHelpText)
+                        .listRowBackground(Color.clear)
+                }
             }
 
             Section {
@@ -189,9 +198,17 @@ struct OrderFormView: View {
                         .font(Theme.body(17))
                         .foregroundStyle(Theme.ink)
                 }
-                TextField("拍摄要点、机位、交付要求…", text: $note, axis: .vertical)
-                    .lineLimit(3...6)
-                    .accessibilityIdentifier("order.field.note")
+                // 备注会写好几行：标签对齐第一行文字，输入框占满剩余宽度，文字从左往右读。
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text("备注")
+                        .font(Theme.body(17))
+                        .foregroundStyle(Theme.ink)
+                    TextField("拍摄要点、机位、交付要求…", text: $note, axis: .vertical)
+                        .font(Theme.body(17))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(3...6)
+                        .accessibilityIdentifier("order.field.note")
+                }
             }
 
             if isEditing {
@@ -365,17 +382,48 @@ struct OrderFormView: View {
         }
     }
 
-    /// 账号归属：直接摆出来单选，点一下就选中，不用先点开菜单；选项只有已有账号，没有「未指定」。
+    /// 账号归属：直接摆出来点选，不用先点开菜单；选项只有已有账号，没有「未指定」。
+    /// 新建时可多选，每个选中的账号各生成一笔独立订单；编辑时单选（一张单只属于一个账号）。
+    @ViewBuilder
     private var accountRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("账号归属")
-                .font(Theme.body(17))
-                .foregroundStyle(Theme.ink)
-            WrapLayout(spacing: 8, lineSpacing: 8) {
-                ForEach(model.accounts) { account in
-                    AccountPickChip(account: account, selected: account.id == resolvedAccountId) {
-                        accountId = account.id
+        if isEditing {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("账号归属")
+                    .font(Theme.body(17))
+                    .foregroundStyle(Theme.ink)
+                WrapLayout(spacing: 8, lineSpacing: 8) {
+                    ForEach(model.accounts) { account in
+                        AccountPickChip(account: account, selected: account.id == resolvedAccountId) {
+                            accountId = account.id
+                        }
                     }
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("账号归属")
+                        .font(Theme.body(17))
+                        .foregroundStyle(Theme.ink)
+                    Spacer()
+                    Text("可多选")
+                        .font(Theme.body(15))
+                        .foregroundStyle(Theme.sub)
+                }
+                WrapLayout(spacing: 8, lineSpacing: 8) {
+                    ForEach(model.accounts) { account in
+                        AccountPickChip(account: account,
+                                        selected: newOrderAccountIds.contains(account.id),
+                                        multiSelect: true) {
+                            toggleAccount(account.id)
+                        }
+                    }
+                }
+                if newOrderAccountIds.count >= 2 {
+                    Text("保存后给这 \(newOrderAccountIds.count) 个账号各建一笔订单")
+                        .font(Theme.body(13))
+                        .foregroundStyle(Theme.sub)
+                        .accessibilityIdentifier("order.account.multiHint")
                 }
             }
         }
@@ -399,14 +447,16 @@ struct OrderFormView: View {
         return model.privacyHidden || Logic.hasAnyReceipt(order, payments: model.payments)
     }
 
-    private var moneyHelpText: String {
+    /// 金额区的页脚：只在总价、定金被锁住时解释原因；平时不占位。
+    /// 「定金不能超过总价」是摆明的规则，由保存时的校验在真超了的时候再提示（用户 2026-12-12 定）。
+    private var moneyHelpText: String? {
         if isEditing && model.privacyHidden {
             return "隐私模式已隐藏金额：总价与定金暂不可查看、不可修改，关掉隐私模式后再编辑。"
         }
         if isEditing && currentOrder.map({ Logic.hasAnyReceipt($0, payments: model.payments) }) == true {
             return "已有收款记录或已收标记，不能修改总价和定金；请先撤销错误收款再改。"
         }
-        return "金额最多两位小数，定金不能超过总价；支持 0 元无定金。"
+        return nil
     }
 
     /// 收款记录：撤销 / 补记（对应 Web 编辑表单的 e-payments 区块）。
@@ -474,7 +524,8 @@ struct OrderFormView: View {
                                   reviewResult: reviewResult,
                                   needMain: needMain,
                                   needSub: needSub,
-                                  accountId: accountId)
+                                  accountId: accountId,
+                                  pickedAccountKey: pickedAccountKey)
     }
 
     // MARK: - 排期冲突（只提示，不拦截保存）
@@ -535,10 +586,22 @@ struct OrderFormView: View {
         let depositSource = (isEditing && model.privacyHidden)
             ? OrderFormView.plainNumber(currentOrder?.deposit ?? 0)
             : depositText
-        let priceCents = OrderFormView.parseMoney(priceSource)
-        let depositCents = OrderFormView.parseMoney(depositSource, blankZero: true)
-        guard let priceCents, let depositCents, depositCents <= priceCents else {
-            fail("总价和定金须为有效非负金额，最多两位小数，定金不能超过总价")
+        let priceCents = OrderFormView.moneyCents(text: priceSource,
+                                                  existing: isEditing ? currentOrder?.price : nil,
+                                                  blankZero: false)
+        let depositCents = OrderFormView.moneyCents(text: depositSource,
+                                                    existing: isEditing ? currentOrder?.deposit : nil,
+                                                    blankZero: true)
+        guard let priceCents else {
+            fail("总价请填整数")
+            return
+        }
+        guard let depositCents else {
+            fail("定金请填整数")
+            return
+        }
+        guard depositCents <= priceCents else {
+            fail("定金不能超过总价")
             return
         }
 
@@ -548,6 +611,15 @@ struct OrderFormView: View {
             fail("出片要求至少要勾选正片或副片")
             return
         }
+
+        // 新建：多账号下给每个选中的账号各建一笔独立订单（与 Web 版 saveOrder 的拆单一致），一个都没选就拦下。
+        let newAccountIds = newOrderTargets
+        if !isEditing && model.isMultiAccount && newAccountIds.isEmpty {
+            fail("请至少选择一个账号")
+            return
+        }
+        // 一个账号都没建过时也要能建单：这笔不归属任何账号。（新建分支和保存成功的提示条都要用）
+        let accountsForOrders: [Int?] = newAccountIds.isEmpty ? [nil] : newAccountIds.map { $0 }
 
         guard ["private", "douyin"].contains(settleVia) else {
             fail("请选择有效的结算方式")
@@ -562,8 +634,8 @@ struct OrderFormView: View {
 
         let existing = currentOrder
         if let existing, Logic.hasAnyReceipt(existing, payments: model.payments) {
-            let samePrice = OrderFormView.parseMoney(OrderFormView.plainNumber(existing.price)) == priceCents
-            let sameDeposit = OrderFormView.parseMoney(OrderFormView.plainNumber(existing.deposit)) == depositCents
+            let samePrice = Logic.moneyCents(existing.price) == priceCents
+            let sameDeposit = Logic.moneyCents(existing.deposit) == depositCents
             if !samePrice || !sameDeposit {
                 fail("已有收款记录，请先撤销错误收款，再修改总价或定金")
                 return
@@ -601,23 +673,33 @@ struct OrderFormView: View {
                 }
                 saved = await model.saveOrder(updated)
             } else {
-                if pendingCreatedId == nil { pendingCreatedId = model.nextOrderId() }
-                let created = Order(id: pendingCreatedId ?? model.nextOrderId(),
-                                    store: trimmedStore,
-                                    cat: cat,
-                                    contact: contact.trimmingCharacters(in: .whitespacesAndNewlines),
-                                    price: Double(priceCents) / 100,
-                                    deposit: Double(depositCents) / 100,
-                                    appt: appt,
-                                    settleVia: settleVia,
-                                    channel: channel,
-                                    partner: partner.trimmingCharacters(in: .whitespacesAndNewlines),
-                                    location: location.trimmingCharacters(in: .whitespacesAndNewlines),
-                                    deliverMain: needMainValue,
-                                    deliverSub: needSubValue,
-                                    accountId: targetAccount,
-                                    note: note.trimmingCharacters(in: .whitespacesAndNewlines))
-                saved = await model.saveOrder(created)
+                // 这批 id 只在第一次提交时分配；之后账号选多了就往后接着分。
+                // nextOrderId() 读的是内存，这次要追加的几个得连着算，不能循环里反复调它。
+                if pendingCreatedIds.count < accountsForOrders.count {
+                    var next = model.nextOrderId()
+                    while pendingCreatedIds.count < accountsForOrders.count {
+                        pendingCreatedIds.append(next)
+                        next += 1
+                    }
+                }
+                let created = zip(pendingCreatedIds, accountsForOrders).map { id, accountId in
+                    Order(id: id,
+                          store: trimmedStore,
+                          cat: cat,
+                          contact: contact.trimmingCharacters(in: .whitespacesAndNewlines),
+                          price: Double(priceCents) / 100,
+                          deposit: Double(depositCents) / 100,
+                          appt: appt,
+                          settleVia: settleVia,
+                          channel: channel,
+                          partner: partner.trimmingCharacters(in: .whitespacesAndNewlines),
+                          location: location.trimmingCharacters(in: .whitespacesAndNewlines),
+                          deliverMain: needMainValue,
+                          deliverSub: needSubValue,
+                          accountId: accountId,
+                          note: note.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+                saved = await model.saveOrders(created, discarding: pendingCreatedIds)
             }
             guard saved else {
                 saving = false
@@ -628,7 +710,9 @@ struct OrderFormView: View {
             if !channel.isEmpty && !model.providerList.contains(channel) {
                 await model.rememberProvider(channel)
             }
-            model.showToast(isEditing ? "已保存修改" : "已添加预约:\(trimmedStore)")
+            model.showToast(isEditing ? "已保存修改"
+                             : accountsForOrders.count > 1 ? "已添加 \(accountsForOrders.count) 笔独立预约:\(trimmedStore)"
+                             : "已添加预约:\(trimmedStore)")
             dismiss()
             onSaved?()
         }
@@ -664,11 +748,10 @@ struct OrderFormView: View {
         return picked.isEmpty ? "直客" : picked
     }
 
-    /// 账号归属：表单里只能在已有账号里单选，保存时一定落在某个账号上。
-    ///
-    /// 编辑时沿用订单原来的账号（那个账号已被删除时回落到默认账号）；
-    /// 新建单默认落在当前账号筛选上（与 Web 版 openNew 的默认口径一致），其次首个账号。
+    /// 编辑时这张单要挂到哪个账号：表单里只能在已有账号里单选。
+    /// 沿用订单原来的账号（那个账号已被删除时回落到当前账号筛选，其次首个账号）；
     /// 单账号时不显示选择行，自动归属唯一的账号；没有账号则不归属。
+    /// 多账号下新建走 `newOrderTargets`。
     private var resolvedAccountId: Int? {
         if model.isMultiAccount {
             if let accountId, model.account(accountId) != nil { return accountId }
@@ -678,18 +761,51 @@ struct OrderFormView: View {
         return model.accounts.first?.id
     }
 
+    /// 新建表单还没点过账号时的默认选中：当前账号筛选上的账号，没有筛选则是首个账号（与 Web 版 openNew 一致）。
+    private var defaultAccountIds: Set<Int> {
+        Set([model.accountFilter ?? model.accounts.first?.id].compactMap { $0 })
+    }
+
+    /// 新建表单当前选中的账号（按账号列表的顺序排列）。
+    private var newOrderAccountIds: [Int] {
+        let picked = pickedAccountIds ?? defaultAccountIds
+        return model.accounts.map(\.id).filter { picked.contains($0) }
+    }
+
+    /// 指纹里新建时多选的账号。没点过、或者点过又点回默认选中，都不算改过。
+    private var pickedAccountKey: String {
+        guard let pickedAccountIds, pickedAccountIds != defaultAccountIds else { return "-" }
+        return pickedAccountIds.sorted().map(String.init).joined(separator: ",")
+    }
+
+    /// 新建时要落到哪些账号上（按账号列表顺序）。多账号下是表单里选中的那些，由 `save()` 校验至少选一个；
+    /// 单账号不显示选择行，自动归属唯一的账号；一个账号都没有就返回空，这笔单不归属任何账号。
+    private var newOrderTargets: [Int] {
+        if model.isMultiAccount { return newOrderAccountIds }
+        return model.accounts.first.map { [$0.id] } ?? []
+    }
+
+    /// 新建时点一下账号药丸：选中 / 取消选中，其它已选的不受影响。
+    private func toggleAccount(_ id: Int) {
+        var selection = Set(newOrderAccountIds)
+        if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
+        pickedAccountIds = selection
+    }
+
     // MARK: - 静态工具
 
     /// 表单内容指纹（用于「有未保存的修改」判定）。
+    /// pickedAccountKey：新建时多选的账号（nil 记成 "-"），编辑时不用。
     static func fingerprint(store: String, cat: String, contact: String, settleVia: String,
                             priceText: String, depositText: String, appt: String,
                             provider: String, providerCustom: String, partner: String,
                             location: String, note: String, reviewResult: String,
-                            needMain: Bool, needSub: Bool, accountId: Int?) -> String {
+                            needMain: Bool, needSub: Bool, accountId: Int?,
+                            pickedAccountKey: String = "-") -> String {
         [store, cat, contact, settleVia, priceText, depositText, appt,
          provider, providerCustom, partner, location, note, reviewResult,
          needMain ? "1" : "0", needSub ? "1" : "0",
-         accountId.map(String.init) ?? "-"].joined(separator: "\u{1}")
+         accountId.map(String.init) ?? "-", pickedAccountKey].joined(separator: "\u{1}")
     }
 
     /// 日期 + 时间合并成一个 Date（与 combinedAppointment 同口径）。
@@ -724,13 +840,23 @@ struct OrderFormView: View {
         return String(format: "%.2f", value)
     }
 
-    /// 金额解析：与 Web 版 `moneyCents` 同口径（只允许数字、最多两位小数）。
+    /// 金额解析：只收非负整数（用户 2026-12-12 定：金额不要小数）。空串按 `blankZero` 决定是 0 还是非法。
     static func parseMoney(_ text: String, blankZero: Bool = false) -> Int? {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return blankZero ? 0 : nil }
-        guard trimmed.range(of: #"^\d+(\.\d{1,2})?$"#, options: .regularExpression) != nil else { return nil }
+        guard trimmed.range(of: #"^\d+$"#, options: .regularExpression) != nil else { return nil }
         guard let value = Double(trimmed) else { return nil }
         return Logic.moneyCents(value)
+    }
+
+    /// 表单里一格金额是多少分。
+    ///
+    /// 输入框里的文字和这张单原来的金额一模一样，就按原值算、不过整数校验：历史数据（导入的旧备份）里
+    /// 可能有带小数的金额，有收款记录的单金额是锁着改不了的，按整数校验的话这些单连备注都存不了。
+    /// 新建（`existing` 为 nil）或文字变了，仍按整数解析。
+    static func moneyCents(text: String, existing: Double?, blankZero: Bool) -> Int? {
+        if let existing, text == plainNumber(existing) { return Logic.moneyCents(existing) }
+        return parseMoney(text, blankZero: blankZero)
     }
 
     /// 给「在某一天新建」的入口用：把日期带进表单，时间取默认的 10:00。
@@ -752,12 +878,14 @@ struct OrderFormView: View {
     }
 }
 
-// MARK: - 账号单选药丸
+// MARK: - 账号选择药丸
 
-/// 账号单选药丸：头像 + 昵称，系统按钮样式，和服务商预设的 `FormChoiceChip` 同一套口径。
+/// 账号选择药丸：头像 + 昵称，系统按钮样式，和服务商预设的 `FormChoiceChip` 同一套口径。
+/// `multiSelect` 用在新建表单：选中的那个带一个对勾，和编辑表单的单选区分开。
 private struct AccountPickChip: View {
     let account: Account
     let selected: Bool
+    var multiSelect: Bool = false
     let action: () -> Void
 
     var body: some View {
@@ -775,6 +903,10 @@ private struct AccountPickChip: View {
     private var chip: some View {
         Button(action: action) {
             HStack(spacing: 5) {
+                if multiSelect, selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .bold))
+                }
                 AccountMark(account: account, side: 20, fontSize: 11)
                 // 昵称设上限：流式布局按理想宽度排，名字太长会把这一行撑出去。
                 Text(account.name)
@@ -782,8 +914,10 @@ private struct AccountPickChip: View {
                     .lineLimit(1)
                     .frame(maxWidth: 132)
             }
+            .frame(minHeight: FormChoiceChip.labelMinHeight)
         }
         .accessibilityLabel("账号 \(account.name)")
+        .accessibilityIdentifier("order.account.\(account.id)")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }

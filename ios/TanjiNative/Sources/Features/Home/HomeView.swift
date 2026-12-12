@@ -15,11 +15,13 @@ struct HomeView: View {
     private enum Sheet: Identifiable {
         case detail(Order)
         case newOrder
+        case share
 
         var id: String {
             switch self {
             case .detail(let order): return "detail-\(order.id)"
             case .newOrder: return "new"
+            case .share: return "share"
             }
         }
     }
@@ -49,6 +51,8 @@ struct HomeView: View {
                 OrderDetailView(order: order)
             case .newOrder:
                 OrderFormView(order: nil)
+            case .share:
+                ScheduleShareSheet(day: Format.today(), orders: scopedOrders)
             }
         }
         .onChange(of: model.debugOpenOrderForm) { _, want in
@@ -67,7 +71,9 @@ struct HomeView: View {
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                ShareLink(item: shareText) {
+                Button {
+                    sheet = .share
+                } label: {
                     Image(systemName: "square.and.arrow.up")
                 }
                 .accessibilityLabel("分享行程")
@@ -557,11 +563,6 @@ struct HomeView: View {
         } ? "over" : "snoozed"
         nav.selectedTab = .pay
     }
-
-    /// 分享今天的行程（不含金额，与 Web 的分享图口径一致）。
-    private var shareText: String {
-        ScheduleShare.text(day: Format.today(), orders: scopedOrders)
-    }
 }
 
 // MARK: - 今日拍摄行
@@ -866,34 +867,6 @@ private struct HairLine: View {
         Rectangle()
             .fill(Theme.line)
             .frame(height: 0.5)
-    }
-}
-
-// MARK: - 行程分享
-
-/// 行程分享文案（对应 Web 版 share-image.js 的分享图内容，不含金额）。
-enum ScheduleShare {
-
-    /// 把某天的拍摄安排整理成纯文本。
-    static func text(day: String, orders: [Order]) -> String {
-        let list = orders
-            .filter { $0.appt.hasPrefix(day) }
-            .sorted { $0.appt < $1.appt }
-        var lines: [String] = []
-        lines.append("探记 · 拍摄行程")
-        lines.append("\(day) 周\(Format.dowOf(day))")
-        lines.append(list.isEmpty ? "当天暂无拍摄安排" : "\(list.count) 个拍摄安排")
-        lines.append("")
-        if list.isEmpty {
-            lines.append("今天不排片，给自己留点余量。")
-        } else {
-            for order in list {
-                lines.append("\(Format.fmtHM(order.appt)) \(order.store) · \(Logic.workOf(order)) · \(order.cat)")
-            }
-        }
-        lines.append("")
-        lines.append("由「探记」生成 · 不含金额信息")
-        return lines.joined(separator: "\n")
     }
 }
 

@@ -4,21 +4,25 @@ import SwiftUI
 ///
 /// 各表单（订单、收款、催收跟进、到账日、账号）共用这一套，只做外壳与行样式，
 /// 校验与保存流程仍由各表单自己负责。
+/// 没有主操作的弹层（只是浏览、或点中一行就结束）传 `confirmTitle: nil`。
 /// 提示条宿主挂在 List 上而不是最外层：这样提示条落在导航栏下方，不压标题。
 struct FormSheet<Content: View>: View {
     /// 导航栏标题。
     let title: String
-    /// 左上角按钮文案。
+    /// 左上角按钮文案（用图标时是它的可访问性标签）。
     var cancelTitle: String = "取消"
+    /// 左上角按钮的图标；nil = 显示 cancelTitle 文字。信息类弹层用叉号，和设置页一致。
+    var cancelSystemImage: String? = nil
     let onCancel: () -> Void
-    /// 右上角主操作文案。
-    var confirmTitle: String = "保存"
+    /// 右上角主操作文案；nil = 这个弹层没有主操作（只是浏览，或点中一行就结束）。
+    var confirmTitle: String? = "保存"
     var confirmDisabled: Bool = false
     /// 主操作的可访问性标识；空串时不加。
     var confirmIdentifier: String = ""
     /// 主操作左边的附加按钮（账号表单的隐私开关用）。
     var tools: AnyView? = nil
-    let onConfirm: () -> Void
+    /// 主操作；confirmTitle 为 nil 时不用。
+    var onConfirm: (() -> Void)? = nil
     /// 列表内容：若干 Section。
     @ViewBuilder var content: Content
 
@@ -40,37 +44,45 @@ struct FormSheet<Content: View>: View {
             // 挂在外面的话「取消」和主操作按钮根本画不出来。
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(cancelTitle, action: onCancel)
+                    cancelButton
                 }
-                // 附加按钮和主操作是两件不相干的事，中间放一个系统分隔，各占一个玻璃胶囊；
-                // 不隔开的话，哪怕各占一个 ToolbarItem，系统还是会并进同一个胶囊
-                // （账号表单的「隐私开关 + 添加」）。
                 if let tools {
                     ToolbarItem(placement: .topBarTrailing) { tools }
-                    if #available(iOS 26.0, *) {
+                    // 不放系统分隔的话，哪怕各占一个 ToolbarItem，系统还是会并进同一个玻璃胶囊。
+                    if confirmTitle != nil, #available(iOS 26.0, *) {
                         ToolbarSpacer(.fixed, placement: .topBarTrailing)
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) { confirmButton }
+                if let confirmTitle, let onConfirm {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        confirmButton(title: confirmTitle, action: onConfirm)
+                    }
+                }
             }
             .toastHost()
         }
     }
 
     @ViewBuilder
-    private var confirmButton: some View {
-        if confirmIdentifier.isEmpty {
-            baseConfirm
+    private var cancelButton: some View {
+        if let cancelSystemImage {
+            Button(action: onCancel) { Image(systemName: cancelSystemImage) }
+                .accessibilityLabel(cancelTitle)
         } else {
-            baseConfirm
-                .accessibilityIdentifier(confirmIdentifier)
+            Button(cancelTitle, action: onCancel)
         }
     }
 
-    private var baseConfirm: some View {
-        Button(confirmTitle, action: onConfirm)
+    @ViewBuilder
+    private func confirmButton(title: String, action: @escaping () -> Void) -> some View {
+        let button = Button(title, action: action)
             .bold()
             .disabled(confirmDisabled)
+        if confirmIdentifier.isEmpty {
+            button
+        } else {
+            button.accessibilityIdentifier(confirmIdentifier)
+        }
     }
 }
 
@@ -98,6 +110,7 @@ struct FormFieldRow<Content: View>: View {
 }
 
 /// 表单里的单选药丸（服务商预设、收款方式、快速记录、账号单选共用）。
+/// 文字药丸按 `labelMinHeight` 垫底，和带头像 / 对勾的账号药丸一样高，同一页几种药丸大小一致。
 ///
 /// 用系统按钮样式而不是自绘胶囊：选中 / 未选的样式类型不同，
 /// 只能用 `if` 分两个分支写，三目运算符没法在两种 ButtonStyle 之间选。
@@ -109,6 +122,11 @@ struct FormChoiceChip: View {
     /// 可访问性标签；空串时不加。
     var accessibilityLabel: String = ""
     let action: () -> Void
+
+    /// 药丸内容区的最小高度。系统按钮样式的高度跟着标签内容走：纯文字的比带头像 / 对勾的矮 2pt，
+    /// 同一页里几种药丸摆在一起就大小不一。文字药丸和账号药丸都按它垫底，整页药丸一样高。
+    /// 只垫底不写死：大字号下内容更高时照常长高。
+    static let labelMinHeight: CGFloat = 20
 
     var body: some View {
         if selected {
@@ -126,6 +144,7 @@ struct FormChoiceChip: View {
         Button(action: action) {
             Text(title)
                 .font(Theme.body(15, weight: .semibold))
+                .frame(minHeight: FormChoiceChip.labelMinHeight)
         }
         .modifier(ChipIdentifier(identifier: identifier))
         .modifier(ChipAccessibilityLabel(label: accessibilityLabel))

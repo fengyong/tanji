@@ -16,6 +16,9 @@ struct SettingsView: View {
     /// 系统文件选择器（导入用）：单独一层挂载，避免和上面的 sheet 抢同一个挂载点。
     @State private var showPicker = false
 
+    /// 截图自测的导入预览只弹一次：onAppear 可能进来多次，重复弹会顶掉别的层。
+    @State private var openedImportPreviewOnce = false
+
     /// 危险操作与恢复的二次确认。
     @State private var showClearConfirm = false
     @State private var showRestoreConfirm = false
@@ -81,6 +84,19 @@ struct SettingsView: View {
                 }
             }
             .onAppear(perform: refreshNotificationStatus)
+            // 截图自测：系统文件选择器自动化点不进去，用启动参数直接弹预览。只弹一次。
+            // DebugSelfCheck 整个只在 Debug 构建里存在，Release 包里这段不能编译进去。
+            .onAppear {
+                #if DEBUG
+                if DebugSelfCheck.showImportPreviewOnLaunch, !openedImportPreviewOnce {
+                    openedImportPreviewOnce = true
+                    sheet = SettingsSheet(kind: .importPreview(ImportPreview(
+                        fileName: "探记-备份-2026-12-10.json",
+                        data: model.data,
+                        hasNotifyEnabled: model.data.notifyEnabled)))
+                }
+                #endif
+            }
             // 用户可能刚去系统设置里改了通知权限，回到 app 时重查。
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { refreshNotificationStatus() }
@@ -545,7 +561,7 @@ struct SettingsView: View {
     /// 勋章门槛：全账号共用一套标准，改完历史日期立即按新门槛重判。
     ///
     /// 对应混合版设置页的「勋章门槛」子页（`src/app/views/settings.js` 的
-    /// `medalSettingsHtml`），四项门槛与校验规则同口径。
+    /// `medalSettingsHtml`），四项门槛与校验规则同口径。金额门槛只收整数、用数字键盘（用户 2026-12-12 定）。
     private var medalSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionTitle("勋章门槛")
@@ -560,13 +576,13 @@ struct SettingsView: View {
                              keyboard: .numberPad, text: $medalBusyOrders,
                              field: .busyOrders, identifier: "medal.busyOrders")
                     medalRow(emoji: "💰", title: "千元日", unit: nil,
-                             keyboard: .decimalPad, text: $medalSalesAmount,
+                             keyboard: .numberPad, text: $medalSalesAmount,
                              field: .salesAmount, identifier: "medal.salesAmount")
                     medalRow(emoji: "🔥", title: "爆单", unit: "单",
                              keyboard: .numberPad, text: $medalHotOrders,
                              field: .hotOrders, identifier: "medal.hotOrders")
                     medalRow(emoji: "💎", title: "王牌日", unit: nil,
-                             keyboard: .decimalPad, text: $medalAceAmount,
+                             keyboard: .numberPad, text: $medalAceAmount,
                              field: .aceAmount, identifier: "medal.aceAmount")
                     if let medalError {
                         Text(medalError)
@@ -651,13 +667,18 @@ struct SettingsView: View {
     private func saveMedalRules() {
         let busy = Int(medalBusyOrders.trimmingCharacters(in: .whitespaces))
         let hot = Int(medalHotOrders.trimmingCharacters(in: .whitespaces))
-        let sales = Double(medalSalesAmount.trimmingCharacters(in: .whitespaces))
-        let ace = Double(medalAceAmount.trimmingCharacters(in: .whitespaces))
-        guard let busy, let hot, let sales, let ace else {
+        guard let busy, let hot else {
             medalError = "请填写完整的数字"
             return
         }
-        let rules = MedalRules(busyOrders: busy, salesAmount: sales, hotOrders: hot, aceAmount: ace)
+        // 金额门槛只收整数（用户 2026-12-12 定：金额不要小数）。
+        // 导入的旧备份里可能带着小数门槛，照常读；再保存时要改成整数。
+        guard let sales = Int(medalSalesAmount.trimmingCharacters(in: .whitespaces)),
+              let ace = Int(medalAceAmount.trimmingCharacters(in: .whitespaces)) else {
+            medalError = "金额请填整数"
+            return
+        }
+        let rules = MedalRules(busyOrders: busy, salesAmount: Double(sales), hotOrders: hot, aceAmount: Double(ace))
         Task {
             do {
                 try await model.setMedalRules(rules)
@@ -1001,45 +1022,26 @@ struct SettingsSchemaView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ZStack {
-            ScreenBackground()
-            PageScroll {
-                VStack(alignment: .leading, spacing: 0) {
-                    header
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        Text(SettingsSchemaView.schema)
-                            .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundStyle(Color(hex: "#D9E3DA"))
-                            .lineSpacing(3)
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Theme.heroSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 34)
+        // 信息类弹层：叉号关闭，没有主操作。
+        FormSheet(title: "数据结构 · SQLite", cancelTitle: "关闭", cancelSystemImage: "xmark",
+                  onCancel: { dismiss() }, confirmTitle: nil) {
+            Section {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Text(SettingsSchemaView.schema)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(Color(hex: "#D9E3DA"))
+                        .lineSpacing(3)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.heroSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-            }
-        }
-    }
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("数据结构 · SQLite")
-                    .font(Theme.display(20))
-                    .foregroundStyle(Theme.ink)
+                // 深色代码块自己就是一张卡：不要列表的行底色和内边距，否则会变成卡里套卡。
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            } header: {
                 Text("orders / payments / accounts / settings")
-                    .font(Theme.body(11))
-                    .foregroundStyle(Theme.sub)
-            }
-            Spacer(minLength: 0)
-            IconButton(systemName: "xmark", accessibility: "关闭") {
-                dismiss()
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 10)
     }
 
     /// 结构说明文本：与 `DataStore` 实际建表语句一致。

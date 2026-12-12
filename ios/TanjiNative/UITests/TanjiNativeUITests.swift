@@ -31,6 +31,27 @@ final class TanjiNativeUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    /// 从设置页新建一个账号。Demo 种子没有账号：归属入口、新建表单的账号选择都依赖它。
+    /// 设置页入口在「统计」Tab：不在那一页、或设置页还没开，就先打开；设置页已经开着就直接加。
+    /// 返回时设置页还开着。
+    private func addAccount(named name: String) {
+        if !app.buttons["account.add"].firstMatch.exists {
+            tabBarButton("统计").tap()
+            let gear = app.buttons["打开设置"].firstMatch
+            XCTAssertTrue(gear.waitForExistence(timeout: 6))
+            gear.tap()
+        }
+        let add = app.buttons["account.add"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 6))
+        add.tap()
+        let nameField = app.textFields["account.field.name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 6))
+        nameField.tap()
+        nameField.typeText(name + "\n")
+        app.buttons["account.save"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["account.save"].firstMatch.waitForNonExistence(timeout: 8), "账号保存后表单应关闭")
+    }
+
     /// 滚到元素可点为止：只用系统滑动，不用坐标拖拽（弹层里拖拽会触发下滑关闭，卡住测试）。
     private func scrollTo(_ element: XCUIElement, upward: Bool = true) {
         XCTAssertTrue(element.waitForExistence(timeout: 6), "元素应存在：\(element)")
@@ -146,6 +167,70 @@ final class TanjiNativeUITests: XCTestCase {
         let backToFull = button(containing: "收尾款")
         scrollTo(backToFull)
         XCTAssertTrue(backToFull.label.contains("¥1,100"), "撤销部分收款后待收要回到 1,100：\(backToFull.label)")
+    }
+
+    /// 详情页「送审结果」点到的是当前结果时要清掉（与 Web 版一致），不必进编辑表单才能取消。
+    func testReviewResultCanBeClearedByTappingAgain() {
+        openSettledDemoOrder()
+        // 按整串找：包含匹配会先命中「不合格」。
+        let pass = app.buttons["合格"].firstMatch
+        scrollTo(pass)
+        pass.tap()
+        let marked = app.buttons["✓ 合格"].firstMatch
+        XCTAssertTrue(marked.waitForExistence(timeout: 4), "点「合格」应标记为合格")
+        marked.tap()
+        XCTAssertTrue(app.staticTexts["已清除送审结果"].waitForExistence(timeout: 4), "再点一次应清除送审结果")
+        XCTAssertTrue(pass.waitForExistence(timeout: 4), "清除后应回到未标记")
+    }
+
+    /// 行程分享是一张图片：点分享先出预览图，底下是「分享 / 保存图片」。
+    func testTripShareShowsImagePreview() {
+        XCTAssertTrue(app.staticTexts["今日安排"].waitForExistence(timeout: 8))
+        app.buttons["分享行程"].firstMatch.tap()
+        let preview = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == %@", "share.preview.image")).firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 6), "应弹出行程分享预览图")
+        let confirm = app.buttons["share.confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 4), "预览底下应有「分享 / 保存图片」")
+        app.buttons["关闭"].firstMatch.tap()
+    }
+
+    /// 详情页的收款按钮不再一颗占一整行：定金、尾款并排各占一半，和下面「补记 / 撤销」一行对齐；
+    /// 只剩一颗时占左半边，不撑回整行。
+    func testDetailCollectButtonsShareOneRowAndStayCompact() {
+        app.terminate()
+        app.launchArguments = ["-tanji-reset", "-tanji-privacy-visible"]
+        app.launch()
+        XCTAssertTrue(tabBarButton("订单").waitForExistence(timeout: 12))
+        tabBarButton("订单").tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 6))
+        search.tap()
+        search.typeText("云端西餐厅\n")
+        let row = app.buttons["order.row.7"]
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        row.tap()
+
+        let deposit = button(containing: "收定金")
+        let final = button(containing: "收尾款")
+        scrollTo(final)
+        XCTAssertTrue(deposit.exists, "待定金的单应同时有「收定金」")
+        XCTAssertEqual(deposit.frame.midY, final.frame.midY, accuracy: 1, "两颗收款按钮应在同一行")
+        XCTAssertLessThanOrEqual(deposit.frame.maxX, final.frame.minX, "定金在左、尾款在右")
+        XCTAssertEqual(deposit.frame.width, final.frame.width, accuracy: 1, "两颗等宽")
+        let half = final.frame.width
+        XCTAssertGreaterThan(half, app.frame.width * 0.3)
+        XCTAssertLessThan(half, app.frame.width * 0.6, "收款按钮只占半行，不应是整行大按钮")
+        XCTAssertLessThanOrEqual(final.frame.height, 46)
+        let leftEdge = deposit.frame.minX
+
+        tapHittable("补记定金已收")
+        XCTAssertTrue(button(containing: "撤销定金记录").waitForExistence(timeout: 6))
+        let lone = button(containing: "收尾款")
+        scrollTo(lone)
+        XCTAssertFalse(button(containing: "收定金").exists, "定金已收后不应再有「收定金」")
+        XCTAssertEqual(lone.frame.width, half, accuracy: 1, "只剩尾款时仍占半行")
+        XCTAssertEqual(lone.frame.minX, leftEdge, accuracy: 1, "只剩一颗时占左半边")
     }
 
     private func openSettledDemoOrder() {        XCTAssertTrue(tabBarButton("订单").waitForExistence(timeout: 12))
@@ -453,6 +538,80 @@ final class TanjiNativeUITests: XCTestCase {
         XCTAssertEqual(rows.count, 1, "连点两下保存只能建一张单")
     }
 
+    /// 多账号新建可以一次选中多个账号：每个账号各建一笔独立订单（同一单接了、要发给两个账号的场景）。
+    /// 一个账号都不选要被拦下。这条能力重写时丢过一次，钉住它。
+    func testNewOrderForMultipleAccountsCreatesOneOrderPerAccount() {
+        XCTAssertTrue(tabBarButton("统计").waitForExistence(timeout: 12), "应出现底部标签栏")
+        addAccount(named: "测试甲号")
+        addAccount(named: "测试乙号")
+        let close = app.buttons["关闭"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 4), "设置页应有关闭按钮")
+        close.tap()
+        XCTAssertTrue(tabBarButton("首页").waitForExistence(timeout: 6))
+        tabBarButton("首页").tap()
+        app.buttons["新建预约"].firstMatch.tap()
+
+        let first = app.buttons["order.account.1"]
+        let second = app.buttons["order.account.2"]
+        XCTAssertTrue(first.waitForExistence(timeout: 6), "多账号时新建表单应有账号药丸")
+        XCTAssertTrue(first.isSelected, "默认选中第一个账号")
+        XCTAssertFalse(second.isSelected)
+        let hint = app.staticTexts["order.account.multiHint"]
+        XCTAssertFalse(hint.exists, "只选一个账号时不显示拆单提示")
+
+        second.tap()
+        XCTAssertTrue(first.isSelected)
+        XCTAssertTrue(second.isSelected, "再点第二个账号应两个都选中")
+        XCTAssertTrue(hint.waitForExistence(timeout: 4))
+        XCTAssertEqual(hint.label, "保存后给这 2 个账号各建一笔订单")
+
+        let store = app.textFields["order.field.store"]
+        store.tap()
+        store.typeText("多号测试店\n")
+        let price = app.textFields["order.field.price"]
+        XCTAssertTrue(price.waitForExistence(timeout: 4))
+        price.tap()
+        price.typeText("100")
+        // 收起数字键盘，免得挡住上面的账号药丸。
+        let done = app.buttons["keyboard.done"].firstMatch
+        if done.waitForExistence(timeout: 2) { done.tap() }
+
+        // 把两个都点掉：保存时应被拦下。
+        first.tap()
+        second.tap()
+        XCTAssertFalse(first.isSelected)
+        XCTAssertFalse(second.isSelected)
+        app.buttons["order.save"].firstMatch.tap()
+        let message = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "请至少选择一个账号")).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 4), "一个账号都不选时应提示")
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "好")).firstMatch.tap()
+
+        first.tap()
+        second.tap()
+        let save = app.buttons["order.save"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 4))
+        // 提示条只显示 2.4 秒，而查询有约 1 秒起步延迟：得先开始找它，再去等表单关闭；
+        // 反过来的话等表单关掉，提示条已经没了。
+        let toast = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "已添加 2 笔独立预约")).firstMatch
+        save.tap()
+        XCTAssertTrue(toast.waitForExistence(timeout: 6), "多账号建单应提示建了几笔")
+        XCTAssertTrue(save.waitForNonExistence(timeout: 8), "保存后表单应关闭")
+
+        tabBarButton("订单").tap()
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+                                                    "order.row.", "多号测试店"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8), "订单页应出现刚建的两笔单")
+        XCTAssertEqual(rows.count, 2, "两个账号应各建一笔")
+        // 订单行的标签里带着账号名：每个账号名下应正好一笔。
+        for name in ["测试甲号", "测试乙号"] {
+            let mine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@ AND label CONTAINS %@",
+                                                        "order.row.", "多号测试店", "账号 \(name)"))
+            XCTAssertEqual(mine.count, 1, "「\(name)」名下应正好有一笔")
+        }
+    }
+
     /// 金额键盘没有回车键：键盘上方要有「完成」，点一下收起键盘。
     func testNumericKeyboardHasDoneButtonThatDismissesIt() {
         XCTAssertTrue(app.staticTexts["今日安排"].waitForExistence(timeout: 8))
@@ -467,6 +626,26 @@ final class TanjiNativeUITests: XCTestCase {
         done.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4), "点「完成」后键盘应收起")
         XCTAssertEqual(price.value as? String, "88", "收起键盘不应改动已输入的金额")
+    }
+
+    /// 金额只收整数：点总价弹出的是没有小数点的数字键盘。
+    func testMoneyFieldsUseIntegerKeyboard() {
+        XCTAssertTrue(app.staticTexts["今日安排"].waitForExistence(timeout: 8))
+        app.buttons["新建预约"].firstMatch.tap()
+        let price = app.textFields["order.field.price"]
+        XCTAssertTrue(price.waitForExistence(timeout: 6))
+        price.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 4), "点了总价应弹出数字键盘")
+        let labels = Set(keyboard.keys.allElementsBoundByIndex.map(\.label))
+        for digit in "0123456789" {
+            XCTAssertTrue(labels.contains(String(digit)), "数字键盘应有「\(digit)」，实际按键：\(labels.sorted())")
+        }
+        for separator in [".", ",", "．", "。"] {
+            XCTAssertFalse(labels.contains(separator), "金额只收整数，键盘上不应有小数点，实际按键：\(labels.sorted())")
+        }
+        app.buttons["keyboard.done"].firstMatch.tap()
+        app.buttons["取消"].firstMatch.tap()
     }
 
     /// 设置页的门槛输入框也是数字键盘：同样要有「完成」收起键盘。

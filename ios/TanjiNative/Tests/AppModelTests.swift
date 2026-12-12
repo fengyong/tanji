@@ -93,6 +93,53 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.orders.map(\.store), ["已落盘", "未落盘"])
     }
 
+    /// 多账号新建拆单：一批订单一次写入，编号连续，内存和库里都在。
+    @MainActor
+    func testSaveOrdersWritesWholeBatchInOneGo() async throws {
+        let store = makeStore()
+        let model = await loadedModel(store)
+        let batch = [1, 2].map { id -> Order in
+            var order = SampleOrder.make(id: id, store: "拆单\(id)")
+            order.accountId = id
+            return order
+        }
+        let saved = await model.saveOrders(batch)
+        XCTAssertTrue(saved)
+        XCTAssertEqual(model.orders.map(\.id), [1, 2])
+        XCTAssertEqual(model.orders.map(\.accountId), [1, 2])
+        let db = try SQLiteDatabase(path: store.databaseURL.path)
+        let rows = try db.query("SELECT id FROM orders WHERE mode='work' ORDER BY id")
+        XCTAssertEqual(rows.map { $0["id"]?.intValue }, [1, 2])
+    }
+
+    /// 拆单提交失败后改少了账号再重试：沿用已分配的 id，上次多出来的那张要摘掉，不能跟着写进去。
+    @MainActor
+    func testRetryWithFewerAccountsDropsStagedOrdersNoLongerNeeded() async throws {
+        let store = makeStore()
+        try store.persist(Snapshot(content: SnapshotContent(data: AppData(orders: [SampleOrder.make(id: 1, store: "已落盘")])),
+                                   revision: 1, savedAt: Format.isoString(), mode: DataSpace.work.rawValue), mode: .work)
+        let model = await loadedModel(store)
+        let db = try SQLiteDatabase(path: store.databaseURL.path)
+        try db.execute("""
+        CREATE TRIGGER fail_work_delete BEFORE DELETE ON orders
+        WHEN OLD.mode='work' BEGIN SELECT RAISE(ABORT, 'forced save failure'); END
+        """)
+
+        // 第一次给两个账号各建一笔：落盘失败，两张都留在内存里。
+        let firstBatch = [2, 3].map { SampleOrder.make(id: $0, store: "拆单\($0)") }
+        let failedSave = await model.saveOrders(firstBatch, discarding: [2, 3])
+        XCTAssertFalse(failedSave)
+        XCTAssertEqual(model.orders.map(\.id), [1, 2, 3], "失败时内存修改仍保留")
+
+        // 重试时只剩一个账号：id 2 原地覆盖，id 3 那张要被摘掉。
+        try db.execute("DROP TRIGGER fail_work_delete")
+        let retriedSave = await model.saveOrders([SampleOrder.make(id: 2, store: "拆单2-改")], discarding: [2, 3])
+        XCTAssertTrue(retriedSave)
+        XCTAssertEqual(model.orders.map(\.id), [1, 2])
+        let rows = try db.query("SELECT id FROM orders WHERE mode='work' ORDER BY id")
+        XCTAssertEqual(rows.map { $0["id"]?.intValue }, [1, 2])
+    }
+
     @MainActor
     func testPartialPaymentsOnlyClearFinalReceiptAndSnoozeWhenPaidInFull() async throws {
         let model = await loadedModel(makeStore())
@@ -136,7 +183,7 @@ final class AppModelTests: XCTestCase {
         for kind in ["定金", "尾款"] {
             let submission = PaymentSubmission()
             let tooMuch = kind == "定金" ? "200.01" : "800.01"
-            for amountText in ["", "0", "-1", "不是金额", "1.001", tooMuch] {
+            for amountText in ["", "0", "-1", "不是金额", "1.001", "100.5", "99.99", tooMuch] {
                 let saved = await submission.save(model: model, order: order, kind: kind,
                                                   amountText: amountText, paidAt: paidAt,
                                                   method: "微信", note: "")
@@ -147,16 +194,68 @@ final class AppModelTests: XCTestCase {
             }
 
             let saved = await submission.save(model: model, order: order, kind: kind,
-                                              amountText: " 100.25 ", paidAt: paidAt,
+                                              amountText: " 100 ", paidAt: paidAt,
                                               method: "支付宝", note: " \n ")
             XCTAssertTrue(saved, "修正金额后应能继续首次提交")
             XCTAssertNil(submission.errorText)
             XCTAssertEqual(submission.submittedPayment,
-                           Payment(oid: 1, kind: kind, amount: 100.25,
+                           Payment(oid: 1, kind: kind, amount: 100,
                                    at: Format.localString(paidAt), method: "支付宝", note: nil))
         }
         let reloaded = await loadedModel(makeStore())
         XCTAssertEqual(reloaded.payments, model.payments)
+    }
+
+    /// 金额输入只收整数（用户 2026-12-12 定）：订单表单和收款表单两处解析都不再接受小数。
+    @MainActor
+    func testMoneyInputsAcceptIntegersOnly() {
+        XCTAssertEqual(OrderFormView.parseMoney("800"), 80_000)
+        XCTAssertEqual(OrderFormView.parseMoney(" 0 "), 0, "总价可以是 0")
+        XCTAssertNil(OrderFormView.parseMoney(""))
+        XCTAssertEqual(OrderFormView.parseMoney("", blankZero: true), 0, "定金留空表示没约定")
+        for text in ["99.5", "99.50", "0.00", ".5", "-1", "abc"] {
+            XCTAssertNil(OrderFormView.parseMoney(text), "「\(text)」应被拒")
+        }
+
+        XCTAssertEqual(PaymentFormView.parseAmount("500"), 50_000)
+        for text in ["99.5", "0", "", "-1", "abc"] {
+            XCTAssertNil(PaymentFormView.parseAmount(text), "「\(text)」应被拒")
+        }
+    }
+
+    /// 编辑时金额没改就沿用原值：历史数据里带小数的金额（尤其是金额锁着的有收款的单）要能原样保存。
+    @MainActor
+    func testUnchangedDecimalAmountsKeepTheirValueWhenEditing() {
+        XCTAssertEqual(OrderFormView.moneyCents(text: "199.50", existing: 199.5, blankZero: false), 19_950)
+        XCTAssertEqual(OrderFormView.moneyCents(text: "200", existing: 199.5, blankZero: false), 20_000, "改过的按整数解析")
+        XCTAssertNil(OrderFormView.moneyCents(text: "199.5", existing: 199.5, blankZero: false), "写法变了就算改过，仍按整数校验")
+        XCTAssertEqual(OrderFormView.moneyCents(text: "", existing: 0, blankZero: true), 0)
+        XCTAssertNil(OrderFormView.moneyCents(text: "199.50", existing: nil, blankZero: false), "新建没有原值可沿用")
+    }
+
+    /// 历史数据里待收额可能带小数：预填的待收额原样确认要能一次收清，不能被「只收整数」拦住。
+    @MainActor
+    func testPaymentSubmissionAcceptsUnchangedDecimalDueAmount() async throws {
+        let store = makeStore()
+        let order = SampleOrder.make(id: 1, price: 199.5, deposit: 0)
+        try store.persist(Snapshot(content: SnapshotContent(data: AppData(orders: [order])), revision: 1,
+                                   savedAt: Format.isoString(), mode: "work"), mode: .work)
+        let model = await loadedModel(store)
+        let submission = PaymentSubmission()
+        let paidAt = Date()
+
+        // 手输的小数仍然不行。
+        let partial = await submission.save(model: model, order: order, kind: "尾款", amountText: "99.5",
+                                            paidAt: paidAt, method: "微信", note: "")
+        XCTAssertFalse(partial)
+        XCTAssertNil(submission.submittedPayment)
+
+        let saved = await submission.save(model: model, order: order, kind: "尾款",
+                                          amountText: PaymentFormView.plainNumber(199.5), paidAt: paidAt,
+                                          method: "微信", note: "")
+        XCTAssertTrue(saved, "预填的待收额原样确认应能入账")
+        XCTAssertEqual(submission.submittedPayment?.amount, 199.5)
+        XCTAssertEqual(Logic.unFin(order, payments: model.payments), 0, accuracy: 0.001)
     }
 
     @MainActor

@@ -74,9 +74,10 @@ struct PayView: View {
 
     // MARK: - 顶栏
 
-    /// 导航大标题由系统导航栏承担，这里只放标题说不完的那句话。
+    /// 导航大标题由系统导航栏承担；删掉标语后，这里只负责大标题和第一块内容之间的间距。
     private var header: some View {
-        ScreenIntro(subtitle: "钱要收回，过程也要留得清。")
+        // 不写标语：大标题已经说明这一页是什么，这里只留间距。
+        ScreenIntro()
     }
 
     // MARK: - 待收款总额（money-hero）
@@ -560,26 +561,29 @@ private struct PayOrderCard: View {
                 }
             }
 
-            HStack(spacing: 8) {
-                Image(systemName: "bell")
-                    .font(Theme.body(11, weight: .semibold))
-                    .foregroundStyle(Theme.sub)
-                Text(remindStatus)
-                    .font(Theme.body(11.5))
-                    .foregroundStyle(Theme.sub)
-                    .lineLimit(1)
-                Spacer(minLength: 6)
-                Button(action: onRemind) {
+            // 跟进状态整行可点：点哪里都是「记一次跟进」。原来行尾是一颗实色胶囊按钮，
+            // 每张卡都有，和旁边的收款按钮一样抢眼；换成不带底色的文字链接。
+            Button(action: onRemind) {
+                HStack(spacing: 6) {
+                    Image(systemName: "bell")
+                        .font(Theme.body(11, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                    Text(remindStatus)
+                        .font(Theme.body(11.5))
+                        .foregroundStyle(Theme.sub)
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
                     Text("记一次跟进")
-                        .font(Theme.body(11.5, weight: .bold))
+                        .font(Theme.body(11.5, weight: .semibold))
                         .foregroundStyle(Theme.brandInk)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .background(Theme.brandSoft, in: Capsule())
+                    Image(systemName: "chevron.right")
+                        .font(Theme.body(9, weight: .semibold))
+                        .foregroundStyle(Theme.brandInk.opacity(0.7))
                 }
-                .frame(minHeight: 44)
-                .buttonStyle(.pressable)
+                .contentShape(Rectangle())
             }
+            .frame(minHeight: 44)
+            .buttonStyle(.pressable)
         }
         .padding(.vertical, 14)
     }

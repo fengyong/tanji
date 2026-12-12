@@ -40,87 +40,51 @@ struct ImportBackupView: View {
     }
 
     var body: some View {
-        ZStack {
-            ScreenBackground()
-            PageScroll {
-                VStack(alignment: .leading, spacing: 0) {
-                    header
-                    VStack(alignment: .leading, spacing: 12) {
-                        summaryCard
-                        Text("探记旧版导出的 JSON 可直接导入。确认后会替换当前数据，替换前自动留一份可恢复备份。")
-                            .font(Theme.body(10.5))
-                            .foregroundStyle(Theme.sub)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 2)
-                        PrimaryButton(title: "确认替换并恢复") {
-                            confirm()
-                        }
-                        .disabled(working)
-                        .opacity(working ? 0.6 : 1)
-                    }
-
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 34)
+        // 会替换全部数据：主操作留在底部做成大按钮，不放在导航栏上让人顺手点到。
+        FormSheet(title: "恢复 JSON 备份", onCancel: { dismiss() }, confirmTitle: nil) {
+            Section {
+                FormFieldRow("文件") {
+                    Text(fileName)
+                        .font(Theme.body(15))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
             }
-        }
-        // 弹层自己的提示条宿主：这一层是 sheet，根层的提示条会被盖住。
-        .storageAlertBar()
-        .toastHost()
-    }
 
-    // MARK: - 顶栏
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("恢复 JSON 备份")
-                    .font(Theme.display(20))
-                    .foregroundStyle(Theme.ink)
-                Text(fileName)
-                    .font(Theme.body(11))
-                    .foregroundStyle(Theme.sub)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer(minLength: 0)
-            IconButton(systemName: "xmark", accessibility: "取消导入") {
-                dismiss()
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 8)
-        // 顶栏高度上报给提示条：提示条落在标题下方。
-        .toastTopAnchor()
-    }
-
-    // MARK: - 摘要
-
-    private var summaryCard: some View {
-        CardBox {
-            VStack(alignment: .leading, spacing: 10) {
+            Section {
                 summaryRow(title: "订单", value: "\(payload.orders.count) 笔")
                 summaryRow(title: "流水", value: "\(payload.payments.count) 笔")
                 summaryRow(title: "实收金额",
                            value: Format.fmtMoney(receivedTotal, masked: model.privacyHidden))
                 summaryRow(title: "催收阈值", value: "\(payload.threshold) 天")
                 summaryRow(title: "账号", value: "\(payload.accounts.count) 个")
+            } footer: {
+                Text("探记旧版导出的 JSON 可直接导入。确认后会替换当前数据，替换前自动留一份可恢复备份。")
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            PrimaryButton(title: "确认替换并恢复") {
+                confirm()
+            }
+            .disabled(working)
+            .opacity(working ? 0.6 : 1)
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .background(.regularMaterial)
+        }
+        .storageAlertBar()
     }
 
+    // MARK: - 摘要
+
     private func summaryRow(title: String, value: String) -> some View {
-        HStack(spacing: 10) {
-            Text(title)
-                .font(Theme.body(12, weight: .semibold))
-                .foregroundStyle(Theme.sub)
-                .frame(width: 72, alignment: .leading)
+        FormFieldRow(title) {
             Text(value)
-                .font(Theme.body(13, weight: .bold))
+                .font(Theme.body(17, weight: .semibold))
                 .foregroundStyle(Theme.ink)
                 .monospacedDigit()
-            Spacer(minLength: 0)
         }
     }
 

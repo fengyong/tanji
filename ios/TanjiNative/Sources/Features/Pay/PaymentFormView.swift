@@ -9,6 +9,7 @@ import SwiftUI
 ///   - 金额可改（默认填该单待收额，且不允许超过待收额）；
 ///   - 到账时间可选（默认现在）；
 ///   - 备注可选。
+///   - 本次入账只收正整数（用户 2026-12-12 定：金额不要小数）；预填的待收额原样确认时不受此限。
 ///
 /// 保存：`await model.addPayment(Payment(oid:kind:amount:at:method:note:))` → 关闭弹层 → `onSaved?()`。
 struct PaymentFormView: View {
@@ -94,8 +95,8 @@ struct PaymentFormView: View {
                             .font(Theme.body(22, weight: .heavy))
                             .foregroundStyle(Theme.green)
                     }
-                    TextField(model.privacyHidden ? "¥✱✱✱" : "0.00", text: $amountText)
-                        .keyboardType(.decimalPad)
+                    TextField(model.privacyHidden ? "¥✱✱✱" : "0", text: $amountText)
+                        .keyboardType(.numberPad)
                         .font(Theme.body(40, weight: .heavy))
                         .foregroundStyle(Theme.green)
                         .disabled(model.privacyHidden)
@@ -271,11 +272,11 @@ struct PaymentFormView: View {
         return String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), value)
     }
 
-    /// 金额解析：只允许数字、最多两位小数；非法或非正返回 nil。
+    /// 金额解析：只收正整数（用户 2026-12-12 定：金额不要小数）；非法或非正返回 nil。
     static func parseAmount(_ text: String) -> Int? {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return nil }
-        guard trimmed.range(of: #"^\d+(\.\d{1,2})?$"#, options: .regularExpression) != nil else { return nil }
+        guard trimmed.range(of: #"^\d+$"#, options: .regularExpression) != nil else { return nil }
         guard let value = Double(trimmed), value > 0 else { return nil }
         return Logic.moneyCents(value)
     }
@@ -294,13 +295,16 @@ final class PaymentSubmission: ObservableObject {
             // 失败时内存已追加（全额收款后待收为 0），必须先重试，不能重新校验或追加。
             saved = await model.save()
         } else {
-            guard let cents = PaymentFormView.parseAmount(amountText), cents > 0 else {
-                errorText = "金额必须是大于 0 的数字，最多两位小数"
-                return false
-            }
             let dueAmount = kind == "定金"
                 ? Logic.unDep(order, payments: model.payments)
                 : Logic.unFin(order, payments: model.payments)
+            // 输入框里就是预填的待收额时，按待收额入账、不过整数校验：
+            // 历史数据里的待收额可能带小数，按整数校验的话那点零头永远收不掉。
+            let unchanged = amountText == PaymentFormView.plainNumber(dueAmount) ? Logic.moneyCents(dueAmount) : nil
+            guard let cents = unchanged ?? PaymentFormView.parseAmount(amountText), cents > 0 else {
+                errorText = "金额请填大于 0 的整数"
+                return false
+            }
             guard let dueCents = Logic.moneyCents(dueAmount), cents <= dueCents else {
                 errorText = "金额不能超过该单待收 \(Format.fmtMoney(dueAmount, masked: model.privacyHidden))"
                 return false

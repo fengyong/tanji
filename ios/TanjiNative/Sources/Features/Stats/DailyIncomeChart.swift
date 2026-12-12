@@ -37,6 +37,11 @@ struct DailyIncomeChart: View {
         points.max { $0.amount < $1.amount }
     }
 
+    /// 这段时间有没有实收：一笔都没有就不画图，给一句说明。
+    private var hasIncome: Bool {
+        points.contains { $0.amount > 0 }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
@@ -50,43 +55,49 @@ struct DailyIncomeChart: View {
                     .foregroundStyle(Theme.green)
             }
 
-            // 摘要：不看图也知道量级。三格必须等高，否则第三格多一行脚注会把另两格顶歪。
-            HStack(spacing: 8) {
-                summaryCell(title: "区间合计", value: maskAmount(total))
-                summaryCell(title: "日均", value: maskAmount(average))
-                summaryCell(title: "最高单日", value: best.map { maskAmount($0.amount) } ?? maskAmount(0),
-                            footnote: best.map { Format.fmtD($0.day) })
-            }
-
-            Group {
-                if let selected {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(Theme.brand)
-                            .frame(width: 7, height: 7)
-                        Text("\(Format.fmtD(selected.day)) 实收 \(maskAmount(selected.amount))")
-                            .font(Theme.body(12, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundStyle(Theme.ink)
-                        Text("· \(selected.count) 笔")
-                            .font(Theme.body(11.5))
-                            .foregroundStyle(Theme.sub)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(Theme.brandSoft.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                } else {
-                    Text("点柱子看当日金额")
-                        .font(Theme.body(11))
-                        .foregroundStyle(Theme.sub)
+            if hasIncome {
+                // 摘要：不看图也知道量级。三格必须等高，否则第三格多一行脚注会把另两格顶歪。
+                HStack(spacing: 8) {
+                    summaryCell(title: "区间合计", value: maskAmount(total))
+                    summaryCell(title: "日均", value: maskAmount(average))
+                    summaryCell(title: "最高单日", value: best.map { maskAmount($0.amount) } ?? maskAmount(0),
+                                footnote: best.map { Format.fmtD($0.day) })
                 }
-            }
-            // 横幅比提示语高一圈内边距；不锁高的话每次点柱子，下方整块内容都要跳一下。
-            .frame(minHeight: statusRowHeight, alignment: .leading)
 
-            chart
-                .frame(height: 148)
+                Group {
+                    if let selected {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(Theme.brand)
+                                .frame(width: 7, height: 7)
+                            Text("\(Format.fmtD(selected.day)) 实收 \(maskAmount(selected.amount))")
+                                .font(Theme.body(12, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.ink)
+                            Text("· \(selected.count) 笔")
+                                .font(Theme.body(11.5))
+                                .foregroundStyle(Theme.sub)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Theme.brandSoft.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    } else {
+                        Text("点柱子看当日金额")
+                            .font(Theme.body(11))
+                            .foregroundStyle(Theme.sub)
+                    }
+                }
+                // 横幅比提示语高一圈内边距；不锁高的话每次点柱子，下方整块内容都要跳一下。
+                .frame(minHeight: statusRowHeight, alignment: .leading)
+
+                chart
+                    .frame(height: 148)
+            } else {
+                EmptyState(title: "这段时间还没有实收",
+                           subtitle: "记下收款后，这里会按天画出柱子",
+                           systemImage: "chart.bar")
+            }
         }
     }
 

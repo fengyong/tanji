@@ -12,6 +12,8 @@ import UserNotifications
 ///                       上一轮用例留下的隐藏状态会影响下一轮；要「金额可见」开头的用例带上它。
 ///   -tanji-toast      启动后立刻弹一条提示条（截图自测玻璃浮层用）
 ///   -tanji-form       启动后直接弹出「新建预约」表单（截图自测深色下的输入控件用）
+///   -tanji-import     启动后直接弹出「恢复 JSON 备份」确认弹层（内容取当前数据；仅截图自测，
+///                       要和 -tanji-settings 一起给）
 ///   -tanji-notify-denied 把通知中心换成「系统权限已被拒」的假实现（仅 UI 测试：
 ///                       XCUITest 没法重置通知权限，真机上也没法稳定复现「被拒」）
 enum DebugSelfCheck {
@@ -45,6 +47,10 @@ enum DebugSelfCheck {
 
     /// 启动后直接弹出新建预约表单：截图自测深色下的输入控件用。
     static var openOrderForm: Bool { arguments.contains("-tanji-form") }
+
+    /// 启动后直接弹出「恢复 JSON 备份」确认弹层（内容取当前数据；仅截图自测，
+    /// 要和 -tanji-settings 一起给）：系统文件选择器自动化点不进去。
+    static var showImportPreviewOnLaunch: Bool { arguments.contains("-tanji-import") }
 
     /// 把通知中心换成「系统权限已被拒」的假实现（仅 UI 测试）。
     static var forceNotifyDenied: Bool { arguments.contains("-tanji-notify-denied") }

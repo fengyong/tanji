@@ -386,10 +386,26 @@ final class AppModel: ObservableObject {
 
     @discardableResult
     func saveOrder(_ order: Order) async -> Bool {
-        if let index = data.orders.firstIndex(where: { $0.id == order.id }) {
-            data.orders[index] = order
-        } else {
-            data.orders.append(order)
+        await saveOrders([order])
+    }
+
+    /// 一次写入多张订单（多账号新建：每个账号各一笔），只落一份快照。
+    ///
+    /// `discarding` 是调用方之前提交失败、留在内存里的那批订单 id：这次没再用到的先摘掉再落盘，
+    /// 否则改少了账号后重试，上次多出来的那张会跟着写进去。失败时内存里留的就是这次的这批。
+    @discardableResult
+    func saveOrders(_ orders: [Order], discarding staleIds: [Int] = []) async -> Bool {
+        let kept = Set(orders.map(\.id))
+        if !staleIds.isEmpty {
+            let stale = Set(staleIds)
+            data.orders.removeAll { stale.contains($0.id) && !kept.contains($0.id) }
+        }
+        for order in orders {
+            if let index = data.orders.firstIndex(where: { $0.id == order.id }) {
+                data.orders[index] = order
+            } else {
+                data.orders.append(order)
+            }
         }
         return await save()
     }
