@@ -1,4 +1,4 @@
-# 探记 HG · iOS 原生 App —— 必读
+# 探记 · iOS 原生 App —— 必读
 
 > **任何 AI agent 或新同学在改这个仓库之前，先读完这一页。**
 > 两条 Git 硬规则违反其一，这次提交/推送就不算数。
@@ -98,7 +98,7 @@ HG 已独立重做 UI 与交互，不再执行 `main → native` 漂移锁。在
 | `main` | 原 TanJi Web / PWA 版，HG 不修改 |
 | `native-app` | 原 TanJi iOS 版，HG 的历史基线，不修改 |
 | `tanji-native-hg` | **探记 HG 混合版**（Capacitor）分支 |
-| `tanji-native-ios` | **探记 HG 纯原生版**（SwiftUI）分支 |
+| `tanji-native-ios` | **探记 纯原生版**（SwiftUI）分支 |
 | `fix/*` `feat/*` | 短分支，从对应主线切出 |
 
 - 不要跨分支 merge；需要别人的改动用 `rebase`。

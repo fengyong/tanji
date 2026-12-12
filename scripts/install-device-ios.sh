@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# 探记 HG · 纯原生 iOS 版真机安装
+# 探记 · 纯原生 iOS 版真机安装
 #
 # 与混合版的 scripts/build-device.sh 的区别:
 #   混合版走 Xcode 自动签名(-allowProvisioningUpdates),需要 Xcode 登录账号;
@@ -168,11 +168,11 @@ xcrun devicectl device install app --device "$DEVICE" "$APP"
 
 echo "==> 启动"
 xcrun devicectl device process launch --device "$DEVICE" --terminate-existing "$BUNDLE" || \
-  echo "自动启动失败,手动点桌面的「探记 HG」图标即可"
+  echo "自动启动失败,手动点桌面的「探记」图标即可"
 
 cat <<EOF
 
-完成。桌面图标为「探记 HG」。
+完成。桌面图标为「探记」。
 - 覆盖安装会保留沙盒数据;卸载会删除沙盒数据(会丢本地记账),升级时不要卸载。
 - 签名有效期取决于 profile:$(plutil -extract ExpirationDate raw -o - "$PROFILE_PLIST")
 EOF

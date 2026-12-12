@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# 探记 HG · 纯原生 iOS 版 —— 上传构建到 TestFlight
+# 探记 · 纯原生 iOS 版 —— 上传构建到 TestFlight
 #
 # 用法:
 #   npm run upload:testflight -- <IPA 路径>

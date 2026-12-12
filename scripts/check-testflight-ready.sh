@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# 探记 HG · 纯原生 iOS 版 —— TestFlight 上传前就绪检查
+# 探记 · 纯原生 iOS 版 —— TestFlight 上传前就绪检查
 #
 # 覆盖本地可自动核查的阻断项 + 公网法律页可达性。
 # 账号侧的事项（Distribution 证书、ASC App 记录、Paid Apps Agreement、

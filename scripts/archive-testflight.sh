@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# 探记 HG · 纯原生 iOS 版 —— TestFlight 归档
+# 探记 · 纯原生 iOS 版 —— TestFlight 归档
 #
 # 与混合版 scripts/archive-testflight.sh 的区别:
 #   混合版用 Capacitor 生成的 ios/App/App.xcodeproj(需先 npm run sync);
@@ -69,7 +69,7 @@ command -v xcodegen >/dev/null 2>&1 || {
 }
 
 mkdir -p "$OUT"
-printf '探记 HG TestFlight 归档\n  Bundle ID: %s\n  Version: %s\n  Build: %s\n  Output: %s\n' "$BUNDLE" "$VERSION" "$BUILD" "$OUT"
+printf '探记 TestFlight 归档\n  Bundle ID: %s\n  Version: %s\n  Build: %s\n  Output: %s\n' "$BUNDLE" "$VERSION" "$BUILD" "$OUT"
 
 if [[ "${SKIP_TESTS:-0}" != "1" ]]; then
   npm test
