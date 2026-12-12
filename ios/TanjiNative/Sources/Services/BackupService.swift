@@ -117,6 +117,19 @@ enum BackupService {
         return url
     }
 
+    /// 导出放到后台线程做（备份里带缩略图时数据量不小，主线程同步编码 + 写盘会卡界面）。
+    /// 返回 nil = 成功；返回非 nil = 失败原因（可直接给用户看）。
+    static func exportInBackground(_ data: AppData, folder: URL? = nil, csv: Bool = false) async -> String? {
+        await Task.detached(priority: .userInitiated) {
+            do {
+                _ = try csv ? exportCSV(data, folder: folder) : exportJSON(data, folder: folder)
+                return nil
+            } catch {
+                return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+        }.value
+    }
+
     private static func quote(_ value: String) -> String {
         let text = value
         // 与 Web 版同口径：前导空白后紧跟 = + @ - 的值要补一个单引号，避免被表格软件当成公式

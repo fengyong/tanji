@@ -158,9 +158,12 @@ struct ScheduleShareItem: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .png) { item in
+            // 拿不到 PNG 数据时要报错：写成可选链的话不抛错也照样把路径交出去，
+            // 系统分享面板就会拿到一个不存在的文件（或上一次留在同一路径的旧图）。
+            guard let data = item.image.pngData() else { throw CocoaError(.fileWriteUnknown) }
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent("拍摄行程-\(item.day).png")
-            try item.image.pngData()?.write(to: url)
+            try data.write(to: url, options: .atomic)
             return SentTransferredFile(url)
         }
     }

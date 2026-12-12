@@ -48,6 +48,8 @@ struct OrderFormView: View {
     /// 新建订单首次提交时分配的那批 id（多账号拆单时每个账号一个）：写盘失败后内存里已经有这几张单，
     /// 重试必须沿用同一批 id，否则每点一次重试就多出几张单。
     @State private var pendingCreatedIds: [Int] = []
+    /// 新建保存后的跳页任务：等表单收起再切到行程页；再存一笔时把上一条取消掉。
+    @State private var tripJumpTask: Task<Void, Never>?
     /// 正在编辑的金额输入框：数字键盘没有回车键，靠键盘上方的「完成」浮钮收起。
     @FocusState private var moneyField: MoneyField?
 
@@ -723,10 +725,16 @@ struct OrderFormView: View {
                 onSaved?()
                 // 新建保存后跳到那天的行程页（与 Web 版一致）。等表单收起再切页；
                 // 提示条也等落到行程页再弹，免得在表单里一闪而过。
-                Task { @MainActor in
+                let tabAtSave = nav.selectedTab
+                tripJumpTask?.cancel()
+                tripJumpTask = Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 450_000_000)
-                    model.selectTripDay(String(appt.prefix(10)))
-                    nav.selectedTab = .trip
+                    guard !Task.isCancelled else { return }
+                    // 这半秒里用户已经自己切到别的标签：别把人拉回行程页，只把提示弹出来。
+                    if nav.selectedTab == tabAtSave {
+                        model.selectTripDay(String(appt.prefix(10)))
+                        nav.selectedTab = .trip
+                    }
                     model.showToast(toastText)
                 }
             }

@@ -11,7 +11,7 @@ enum DataSpace: String, CaseIterable, Codable, Identifiable {
 }
 
 /// 催收跟进痕迹：只记「什么时候问的、对方怎么答」，不含金额。
-struct RemindEntry: Codable, Equatable, Identifiable {
+struct RemindEntry: Codable, Equatable, Identifiable, Sendable {
     var at: String
     var note: String
 
@@ -19,7 +19,7 @@ struct RemindEntry: Codable, Equatable, Identifiable {
 }
 
 /// 订单。字段名与混合版 JSON 备份完全一致，保证旧备份可原样导入。
-struct Order: Codable, Equatable, Identifiable {
+struct Order: Codable, Equatable, Identifiable, Sendable {
     var id: Int
     var store: String
     var cat: String
@@ -120,7 +120,7 @@ struct Order: Codable, Equatable, Identifiable {
 }
 
 /// 收款流水。`kind` 存中文标签：定金 / 尾款。
-struct Payment: Codable, Equatable, Identifiable {
+struct Payment: Codable, Equatable, Identifiable, Sendable {
     var oid: Int
     var kind: String
     var amount: Double
@@ -136,7 +136,7 @@ struct Payment: Codable, Equatable, Identifiable {
 }
 
 /// 账号。昵称必填，其余选填。
-struct Account: Codable, Equatable, Identifiable {
+struct Account: Codable, Equatable, Identifiable, Sendable {
     var id: Int
     var name: String
     var phone: String
@@ -177,7 +177,7 @@ struct Account: Codable, Equatable, Identifiable {
 }
 
 /// 一整套数据（工作 / 演示 各自一份）。
-struct AppData: Equatable {
+struct AppData: Equatable, Sendable {
     var orders: [Order] = []
     var payments: [Payment] = []
     var threshold: Int = 15
@@ -206,7 +206,7 @@ enum AccountLevel: String, CaseIterable, Codable, Identifiable {
 ///
 /// 与混合版 `DEFAULT_MEDAL_RULES` 同字段同默认值，两版备份可以互导。
 /// 金额按当天订单总价计算，不是实收。
-struct MedalRules: Codable, Equatable {
+struct MedalRules: Codable, Equatable, Sendable {
     /// ⭐ 忙碌日：当天订单单数达到即得。
     var busyOrders: Int
     /// 💰 千元日：当天订单总价达到即得。

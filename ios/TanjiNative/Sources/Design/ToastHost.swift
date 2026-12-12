@@ -30,7 +30,9 @@ struct ToastHost: View {
             if let toast = model.toastMessage, isActive {
                 ToastOverlay(message: toast,
                              actionTitle: model.toastAction?.title,
-                             action: model.toastAction?.handler)
+                             // 点一下先把按钮收掉再执行：动作要落盘、是异步的，
+                             // 不收掉的话连点两下会执行两次，第二次撞上「已被改动」的误报。
+                             action: model.toastAction == nil ? nil : { model.performToastAction() })
                     .padding(.top, 8 + topInset)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }

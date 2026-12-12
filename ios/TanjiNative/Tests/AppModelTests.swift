@@ -40,6 +40,15 @@ final class AppModelTests: XCTestCase {
         return model
     }
 
+    /// 等提示条变成某句话：提示条上的动作、后台导出都是异步落地的。
+    @MainActor
+    private func waitForToast(_ text: String, model: AppModel) async throws {
+        let deadline = Date().addingTimeInterval(3)
+        while model.toastMessage != text && Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
     @MainActor
     func testCorruptSnapshotsLoadReadOnlyAndNeverOverwriteRecoveredRows() async throws {
         let store = makeStore()
@@ -292,7 +301,8 @@ final class AppModelTests: XCTestCase {
         let folder = tempFolder.appendingPathComponent("banner-export", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         model.exportBackupFromBanner(folder: folder)
-        XCTAssertEqual(model.toastMessage, "已保存到「文件 › 探记」")
+        // 导出放到后台线程做：等提示条出来再查文件。
+        try await waitForToast("已保存到「文件 › 探记」", model: model)
         let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         XCTAssertEqual(files.count, 1)
         XCTAssertTrue(try XCTUnwrap(files.first).hasSuffix(".json"))
@@ -301,6 +311,36 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(recovered, "存储还没修好，重试不应恢复写入")
         XCTAssertTrue(model.writeProtected)
         XCTAssertNotNil(model.storageAlert, "异常提示应继续挂着")
+    }
+
+    /// 写入被暂停期间记的账只在内存里：点「重试」前必须先把它导出一份，不能跟着重新装载一起没了。
+    @MainActor
+    func testStorageBannerRetryExportsUnsavedChangesBeforeReloading() async throws {
+        let store = makeStore()
+        let order = SampleOrder.make(id: 1, store: "恢复行")
+        try store.persist(Snapshot(content: SnapshotContent(data: AppData(orders: [order])), revision: 1,
+                                   savedAt: Format.isoString(), mode: DataSpace.work.rawValue), mode: .work)
+        let db = try SQLiteDatabase(path: store.databaseURL.path)
+        try db.execute("UPDATE settings SET value='{broken' WHERE scope='work' AND key='json'")
+        defaults.set("{broken", forKey: "tanji_v3_work_json")
+        let model = await loadedModel(store)
+        XCTAssertTrue(model.writeProtected)
+        XCTAssertFalse(model.hasUnsavedChanges, "刚装载完，内存和磁盘一致")
+
+        let added = await model.saveOrder(SampleOrder.make(id: 2, store: "暂停期间记的"))
+        XCTAssertFalse(added, "写入被暂停，落盘应当失败")
+        XCTAssertEqual(model.orders.map(\.store), ["恢复行", "暂停期间记的"])
+        XCTAssertTrue(model.hasUnsavedChanges, "内存里多了一笔没落盘的改动")
+
+        let folder = tempFolder.appendingPathComponent("retry-dirty", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        _ = await model.retryStorage(folder: folder)
+
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        XCTAssertEqual(files.count, 1, "重试前应先把未保存的改动导出一份")
+        let text = try String(contentsOf: folder.appendingPathComponent(try XCTUnwrap(files.first)), encoding: .utf8)
+        XCTAssertTrue(text.contains("暂停期间记的"), "导出的备份里应带着内存里那笔改动")
+        XCTAssertEqual(model.toastMessage, "已先把未保存的改动导出到「文件 › 探记」，再重新读取本机数据")
     }
 
     /// 存储正常时点「重试」没有副作用：再落一次盘，返回成功。

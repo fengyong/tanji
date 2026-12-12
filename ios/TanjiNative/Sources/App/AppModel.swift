@@ -49,6 +49,14 @@ final class AppModel: ObservableObject {
     /// 提示条右侧的动作按钮；和 `toastMessage` 同生同灭。
     @Published private(set) var toastAction: ToastAction?
 
+    /// 执行提示条右侧的动作按钮：先把按钮收掉，再执行动作。
+    /// 动作多半要落盘、是异步的；不先收掉的话连点两下会执行两次，第二次会撞上「已被改动」的误报。
+    func performToastAction() {
+        guard let action = toastAction else { return }
+        toastAction = nil
+        action.handler()
+    }
+
     /// 弹一条顶部轻提示。普通提示 2.4 秒后自动收起；带动作按钮（如「撤销」）的停 5 秒，
     /// 留出伸手去点的时间（与 Web 版一致：普通 1.9 秒，带撤销 5 秒）。
     func showToast(_ message: String, action: ToastAction? = nil) {
@@ -107,6 +115,12 @@ final class AppModel: ObservableObject {
     private var revision: Int64 = 0
     private var restorePoint: SnapshotContent?
     private var saveTask: Task<Bool, Never>?
+    /// 最近一次成功装载或落盘的那份数据：用来判断内存里有没有还没存住的改动。
+    private var lastSyncedData = AppData()
+
+    /// 内存里有没有还没落盘的改动（写入被暂停期间记的账、改的单都算）。
+    /// 只在点「重试」这类少见的路径上算一次，不挂 `@Published`，不会让界面跟着重算。
+    var hasUnsavedChanges: Bool { data != lastSyncedData }
 
     init(store: DataStore = .shared) {
         self.store = store
@@ -147,6 +161,7 @@ final class AppModel: ObservableObject {
         } else {
             data = selected == .work ? AppData() : DemoSeed.seed()
         }
+        lastSyncedData = data
         writeProtected = loaded.uncertain
         ready = true
         if writeProtected {
@@ -189,6 +204,7 @@ final class AppModel: ObservableObject {
                                 previous: restorePoint)
         do {
             try store.persist(snapshot, mode: mode)
+            lastSyncedData = snapshot.content.data
             status = nil
             await syncNotifications()
             return true
@@ -231,6 +247,7 @@ final class AppModel: ObservableObject {
         }
         restorePoint = before.content
         data = payload
+        lastSyncedData = payload
         status = nil
         resetFilters()
         await syncNotifications()
@@ -270,6 +287,7 @@ final class AppModel: ObservableObject {
                 revision = 0
                 restorePoint = nil
             }
+            lastSyncedData = data
             resetFilters()
             status = writeProtected
                 ? "目标空间快照读取异常，已暂停写入以保护原数据。请先导出 JSON 备份留存。"
@@ -456,24 +474,37 @@ final class AppModel: ObservableObject {
     /// 存储异常横幅上的「重试」（对应 Web 版的「重试保存 / 读取」）：
     /// 读取失败、写入被暂停时重新装载；只是保存失败时再落一次盘。成功后清掉异常提示。
     /// 返回是否恢复正常。
+    ///
+    /// 重新装载会用磁盘上的内容整体覆盖内存，而写入被暂停期间记的账、改的单只存在内存里。
+    /// 所以内存里有未落盘的改动时，先原样导出一份 JSON（和「导出备份」同一份）再装载；
+    /// 导不出去就不装载——宁可停在原地让用户先处理，也不把改动悄悄丢掉。
     @discardableResult
-    func retryStorage() async -> Bool {
-        if writeProtected {
-            await load()
-            if !writeProtected { status = nil }
-            return !writeProtected
+    func retryStorage(folder: URL? = nil) async -> Bool {
+        guard writeProtected else { return await save() }
+        if hasUnsavedChanges {
+            if let reason = await BackupService.exportInBackground(data, folder: folder) {
+                showToast("导出失败（\(reason)），已取消重试：改动仍保留在当前页面")
+                return false
+            }
+            showToast("已先把未保存的改动导出到「文件 › 探记」，再重新读取本机数据")
         }
-        return await save()
+        await load()
+        if !writeProtected { status = nil }
+        return !writeProtected
     }
 
     /// 存储异常横幅上的「导出备份」：把当前内存里的数据导成 JSON 备份，和设置页「导出 JSON 备份」是同一份。
+    /// 编码和写盘放到后台线程做（备份里带缩略图时数据量不小），完了再回主线程弹提示。
     func exportBackupFromBanner(folder: URL? = nil) {
-        do {
-            _ = try BackupService.exportJSON(data, folder: folder)
-            showToast("已保存到「文件 › 探记」")
-        } catch {
-            let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            showToast("导出失败：\(reason)")
+        let snapshot = data
+        Task { @MainActor [weak self] in
+            let reason = await BackupService.exportInBackground(snapshot, folder: folder)
+            guard let self else { return }
+            if let reason {
+                self.showToast("导出失败：\(reason)")
+            } else {
+                self.showToast("已保存到「文件 › 探记」")
+            }
         }
     }
 
@@ -618,7 +649,11 @@ final class AppModel: ObservableObject {
             showToast("这笔收款已被改动，无法撤销")
             return false
         }
-        data.payments.removeAll { $0 == payment }
+        // 只删这一条：Payment 的相等是全字段比，at 只有分钟精度，
+        // 同一单同一分钟里记的两笔同额同方式的收款会被判成同一条，removeAll 会把它们一起删掉。
+        if let index = data.payments.firstIndex(of: payment) {
+            data.payments.remove(at: index)
+        }
         // 这一期已经没有流水的话，标记要显式摘掉：hasReceipt 在没有流水时会回落到订单上的
         // 旧已收标记（正是要撤的那个），光靠 syncReceiptMarkers 清不掉（同 toggleReceipt 的撤销分支）。
         if !data.payments.contains(where: { $0.oid == payment.oid && $0.kind == payment.kind }),

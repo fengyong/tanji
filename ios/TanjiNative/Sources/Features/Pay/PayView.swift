@@ -287,13 +287,15 @@ struct PayView: View {
     }
 
     /// 导出订单 + 流水的 CSV（对应 Web 版收款页的「导出流水 ›」），和设置页「导出 CSV」是同一份文件。
+    /// 编码和写盘放到后台线程做，完了再回主线程弹提示。
     private func exportFlows() {
-        do {
-            _ = try BackupService.exportCSV(model.data)
-            model.showToast("已保存到「文件 › 探记」")
-        } catch {
-            let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            model.showToast("导出失败：\(reason)")
+        let snapshot = model.data
+        Task { @MainActor in
+            if let reason = await BackupService.exportInBackground(snapshot, csv: true) {
+                model.showToast("导出失败：\(reason)")
+            } else {
+                model.showToast("已保存到「文件 › 探记」")
+            }
         }
     }
 

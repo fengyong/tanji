@@ -32,8 +32,10 @@ struct TripView: View {
     }
 
     @State private var sheet: Sheet?
-    /// 左右滑的起点时间（DragGesture.Value 不带起点时间，得在 onChanged 里记下，onEnded 才算得出滑了多久）。
-    @State private var swipeStartTime: Date?
+    /// 左右滑的起点（位置 + 时间）：DragGesture.Value 不带起点时间，得在 onChanged 里记下，onEnded 才算得出滑了多久。
+    /// 用起点位置认「是不是同一次拖动」：手势被系统取消时 onEnded 不会触发，只认时间的话旧起点会一直留着，
+    /// 下一次滑动就会拿它算时长、被判成「滑得太慢」而吞掉。
+    @State private var swipeStart: (location: CGPoint, time: Date)?
 
     var body: some View {
         ZStack {
@@ -517,14 +519,16 @@ struct TripView: View {
     /// 横向 ≥ 纵向 × 1.35、0.8 秒内滑完才算；左滑去后一天，右滑回前一天，跨月自动翻页。
     /// 只挂在月历和当日行程两块上：从「未来 7 天」横条、账号筛选条上起手的滑动是它们自己的滚动，不切日。
     private func swipeChanged(_ value: DragGesture.Value) {
-        if swipeStartTime == nil { swipeStartTime = value.time }
+        // 同一次拖动里 startLocation 不变；位置变了就是新的一次拖动，起点时间重新记。
+        if let start = swipeStart, start.location == value.startLocation { return }
+        swipeStart = (value.startLocation, value.time)
     }
 
     private func shiftBySwipe(_ value: DragGesture.Value) {
         let dx = value.translation.width
         let dy = value.translation.height
-        let started = swipeStartTime ?? value.time
-        swipeStartTime = nil
+        let started = swipeStart?.time ?? value.time
+        swipeStart = nil
         guard value.time.timeIntervalSince(started) <= 0.8,
               abs(dx) >= 56, abs(dy) <= 48, abs(dx) >= abs(dy) * 1.35 else { return }
         shiftDay(dx < 0 ? 1 : -1)

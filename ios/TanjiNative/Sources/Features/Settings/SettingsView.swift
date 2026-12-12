@@ -673,9 +673,15 @@ struct SettingsView: View {
         }
         // 金额门槛只收整数（用户 2026-12-12 定：金额不要小数）。
         // 导入的旧备份里可能带着小数门槛，照常读；再保存时要改成整数。
-        guard let sales = Int(medalSalesAmount.trimmingCharacters(in: .whitespaces)),
-              let ace = Int(medalAceAmount.trimmingCharacters(in: .whitespaces)) else {
-            medalError = "金额请填整数"
+        // 拦下时说清是哪一格、现在填的是什么：只写「金额请填整数」的话，用户改的是单数门槛，看不出该动哪一格。
+        let salesText = medalSalesAmount.trimmingCharacters(in: .whitespaces)
+        let aceText = medalAceAmount.trimmingCharacters(in: .whitespaces)
+        guard let sales = Int(salesText), let ace = Int(aceText) else {
+            if Int(salesText) == nil {
+                medalError = "千元日金额请填整数（当前是「\(salesText.isEmpty ? "空" : salesText)」）"
+            } else {
+                medalError = "王牌日金额请填整数（当前是「\(aceText.isEmpty ? "空" : aceText)」）"
+            }
             return
         }
         let rules = MedalRules(busyOrders: busy, salesAmount: Double(sales), hotOrders: hot, aceAmount: Double(ace))

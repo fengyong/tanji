@@ -16,6 +16,8 @@ struct OrderDetailView: View {
     @State private var showExpectPay = false
     @State private var showEdit = false
     @State private var showAccountPicker = false
+    /// 正在复制：复制要先落库，连点两下会建出两张副本。
+    @State private var duplicating = false
     @State private var alertState: DetailAlert?
     /// 待清除的里程碑（单独存一份：alert 的按钮动作执行时 alertState 可能已被置空）。
     @State private var pendingClear: MilestoneClear?
@@ -642,7 +644,11 @@ struct OrderDetailView: View {
     /// 复制订单（对应 Web 版 duplicateOrder）：先落库一笔新单，详情页切到这笔副本并打开它的编辑表单；
     /// 不保存直接关掉，副本也留在列表里（与 Web 版一致）。
     private func duplicateOrder() {
+        // 落库期间不再接受第二次点击：两次点击会各建一张副本，用户得自己回去删一张。
+        guard !duplicating else { return }
+        duplicating = true
         Task {
+            defer { duplicating = false }
             guard let copy = await model.duplicateOrder(id: current.id) else { return }
             order = copy
             model.showToast("已复制订单，正在编辑副本")
