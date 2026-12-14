@@ -118,6 +118,34 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(center.authorizationRequests, 0)
     }
 
+    /// 每日重复通知不能写死当天条数/最长天数，否则几天不打开 App 就会显示过期数字。
+    @MainActor
+    func testDailyReminderBodyStaysTrueWithoutReopeningTheApp() async {
+        let overdue = SampleOrder.make(id: 2, store: "逾期探针",
+                                       appt: Format.dayOffset(-30) + "T10:00",
+                                       shotAt: Format.dayOffset(-30) + "T10:00")
+        await Notifications.reconcile(orders: [overdue], payments: [],
+                                      threshold: 7, notifyEnabled: true, mode: .work)
+
+        let request = center.requests["tanji.1"]
+        XCTAssertNotNil(request)
+        XCTAssertEqual(request?.content.body, "有尾款已到催收阈值，打开探记查看催收清单并安排一次跟进")
+        XCTAssertFalse((request?.content.body ?? "").contains("笔尾款已逾期"))
+    }
+
+    /// 单次催收备忘的正文要带可读日期，不能只剩 "2026-"。
+    @MainActor
+    func testExplicitSnoozeBodyContainsFormattedReminderDate() async throws {
+        let remindAt = Format.localOffset(2, hourMinute: "09:00")
+        let order = SampleOrder.make(id: 1, store: "提醒探针", remindAt: remindAt)
+        await Notifications.reconcile(orders: [order], payments: [],
+                                      threshold: 7, notifyEnabled: true, mode: .work)
+
+        let request = try XCTUnwrap(center.requests["tanji.100001"])
+        XCTAssertTrue(request.content.body.contains("（\(Format.fmtD(remindAt)) 的提醒）"))
+        XCTAssertFalse(request.content.body.contains("（20"))
+    }
+
     private func notification(id: Int) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = "旧提醒"

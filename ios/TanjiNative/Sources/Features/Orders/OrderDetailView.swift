@@ -33,6 +33,8 @@ struct OrderDetailView: View {
         case clearMilestone(MilestoneClear)
         /// 撤销收款会删掉该类全部流水、无法恢复，先确认。参数是「定金」/「尾款」。
         case undoReceipt(String)
+        /// 删除单笔流水（比整期撤销更精确）。
+        case deletePayment(Payment)
         /// 清除里程碑没落盘：内存已清、磁盘未清，给出「重试 / 放弃」。
         case retryClear
     }
@@ -46,6 +48,7 @@ struct OrderDetailView: View {
         case .deleteOrder: return "删除订单"
         case .clearMilestone(let target): return "清除「\(target.label)」？"
         case .undoReceipt(let kind): return "撤销\(kind)记录？"
+        case .deletePayment: return "删除这笔流水？"
         case .retryClear: return "清除没有保存成功"
         case nil: return ""
         }
@@ -66,6 +69,10 @@ struct OrderDetailView: View {
             return message
         case .undoReceipt(let kind):
             return "会删除「\(current.store)」的全部\(kind)收款流水，这笔钱回到「待收」，无法恢复。记错金额的话，撤销后重新收款。"
+        case .deletePayment(let payment):
+            return "删除「\(current.store)」的这笔\(payment.kind)（\(Format.fmtDT(payment.at))）"
+                + "\(Format.fmtMoney(payment.amount, masked: model.privacyHidden))？"
+                + "删除后这笔钱会重新回到「待收」，可在提示条里撤销。"
         case .retryClear:
             return "标记只在这台设备的当前页面清掉了，还没有存进本机数据。重试会重新保存；放弃会把标记恢复成原来的时间。"
         case nil:
@@ -88,6 +95,7 @@ struct OrderDetailView: View {
                             reviewSection
                         }
                         paymentSection
+                        paymentHistorySection
                         remindSection
                         if current.settleVia == "douyin" { expectSection }
                         infoSection
@@ -177,6 +185,11 @@ struct OrderDetailView: View {
                 Button("取消", role: .cancel) {}
                 Button("撤销", role: .destructive) {
                     undoReceipt(kind)
+                }
+            case .deletePayment(let payment):
+                Button("取消", role: .cancel) {}
+                Button("删除", role: .destructive) {
+                    deletePayment(payment)
                 }
             case .retryClear:
                 Button("放弃", role: .cancel) {
@@ -560,7 +573,7 @@ struct OrderDetailView: View {
     @ViewBuilder
     private var nextActions: some View {
         if (current.shotAt ?? "").isEmpty {
-            PrimaryButton(title: "到店了，标记已拍摄", systemImage: "camera") {
+            PrimaryButton(title: "标记已拍摄", systemImage: "camera") {
                 mark("shotAt")
             }
             .padding(.top, 14)
@@ -800,6 +813,50 @@ struct OrderDetailView: View {
         }
     }
 
+    /// 这张单的每一笔流水，最新的在前。
+    private var paymentHistory: [Payment] {
+        model.payments(of: current.id).sorted { $0.at > $1.at }
+    }
+
+    @ViewBuilder
+    private var paymentHistorySection: some View {
+        let history = paymentHistory
+        if !history.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                SectionTitle(text: "流水明细") {
+                    Text("\(history.count) 笔")
+                        .font(Theme.body(11, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                }
+                CardBox(padding: 2) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(history.enumerated()), id: \.offset) { index, payment in
+                            PaymentRecordRow(payment: payment,
+                                             masked: model.privacyHidden,
+                                             onDelete: { alertState = .deletePayment(payment) })
+                                .padding(.horizontal, 12)
+                            if index < history.count - 1 {
+                                Rectangle()
+                                    .fill(Theme.line)
+                                    .frame(height: 0.5)
+                                    .padding(.leading, 12)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func deletePayment(_ payment: Payment) {
+        Task {
+            if await model.deletePayment(payment) {
+                model.showToast("已删除这笔流水", action: model.restoreDeletedPaymentAction(for: payment))
+            }
+            changed()
+        }
+    }
+
     // MARK: - 催收跟进
 
     @ViewBuilder
@@ -852,7 +909,7 @@ struct OrderDetailView: View {
                         }
                     }
                 }
-                Text("下次提醒（以打开 App 查看为准）")
+                Text("下次提醒（到点由系统通知提醒）")
                     .font(Theme.body(11.5))
                     .foregroundStyle(Theme.sub)
                     .padding(.horizontal, 2)
@@ -1192,17 +1249,21 @@ private struct OrderAccountPickerSheet: View {
                     onPick(nil)
                     dismiss()
                 } label: {
-                    pickerRow(name: "未指定", account: nil)
+                    pickerRow(account: nil)
                 }
                 .buttonStyle(.pressable)
+                .accessibilityLabel("未指定")
+                .accessibilityAddTraits(currentAccountId == nil ? .isSelected : [])
                 ForEach(model.accounts) { account in
                     Button {
                         onPick(account.id)
                         dismiss()
                     } label: {
-                        pickerRow(name: account.name, account: account)
+                        pickerRow(account: account)
                     }
                     .buttonStyle(.pressable)
+                    .accessibilityLabel(account.name)
+                    .accessibilityAddTraits(currentAccountId == account.id ? .isSelected : [])
                 }
             }
         }
@@ -1210,12 +1271,9 @@ private struct OrderAccountPickerSheet: View {
     }
 
     /// 一行一个选项，行尾给当前挂着的账号打勾。行底色、分隔线由 FormSheet 负责。
-    private func pickerRow(name: String, account: Account?) -> some View {
+    private func pickerRow(account: Account?) -> some View {
         HStack(spacing: 10) {
             AccountBadge(account: account)
-            Text(name)
-                .font(Theme.body(17))
-                .foregroundStyle(Theme.ink)
             Spacer(minLength: 0)
             if currentAccountId == account?.id {
                 Image(systemName: "checkmark")

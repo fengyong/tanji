@@ -25,6 +25,16 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(Logic.workOf(SampleOrder.make(shortAt: "y", deliverMain: false)), "已交付", "只要求副片时发完即已交付")
     }
 
+    /// 切页热路径会反复解析同一批日期串 / 格式化同一批金额；缓存和复用格式化器不能改变结果。
+    func testCachedDateParsingAndMoneyFormattingStayStable() {
+        XCTAssertEqual(Format.parseLocal("2026-11-01T11:00"), Format.parseLocal("2026-11-01T11:00"))
+        XCTAssertEqual(Format.parseDay("2026-11-01"), Format.parseDay("2026-11-01"))
+        XCTAssertNil(Format.parseLocal("2026-11-01T25:00"), "非法时间不能被缓存成有效日期")
+        XCTAssertEqual(Format.moneyText(1234.5), "1,234.5")
+        XCTAssertEqual(Format.moneyText(1000), "1,000")
+        XCTAssertEqual(Format.moneyText(12.34), "12.34")
+    }
+
     func testDeliverLate() {
         let shot = Format.parseLocal("2026-11-01T11:00")!
         XCTAssertFalse(Logic.deliverLate(SampleOrder.make(), now: shot.addingTimeInterval(23 * 3600)))

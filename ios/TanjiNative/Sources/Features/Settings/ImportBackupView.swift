@@ -60,7 +60,7 @@ struct ImportBackupView: View {
                 summaryRow(title: "催收阈值", value: "\(payload.threshold) 天")
                 summaryRow(title: "账号", value: "\(payload.accounts.count) 个")
             } footer: {
-                Text("探记旧版导出的 JSON 可直接导入。确认后会替换当前数据，替换前自动留一份可恢复备份。")
+                Text("探记旧版导出的 JSON 可直接导入。确认后会替换当前「\(model.mode.title)」空间的数据，替换前自动留一份可恢复备份。")
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -98,7 +98,7 @@ struct ImportBackupView: View {
             let ok = await model.replaceData(payload, keepNotifyEnabled: !hasNotifyEnabled)
             working = false
             if ok {
-                model.showToast("备份已恢复，替换前数据可在设置页恢复")
+                model.showToast("已恢复当前「\(model.mode.title)」空间的备份，替换前数据可在设置页恢复")
                 dismiss()
                 onConfirmed?()
             } else {
@@ -124,6 +124,8 @@ struct BackupExportMenu: View {
 
     /// 每种导出最近一次的文件名（显示在对应行上）。
     @State private var exported: [BackupExportKind: String] = [:]
+    /// 正在导出的那一项：防止连点重复写文件，也让长时间导出有可见反馈。
+    @State private var runningKind: BackupExportKind?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -138,7 +140,7 @@ struct BackupExportMenu: View {
             run(kind)
         } label: {
             SettingsMenuRow(title: kind.title,
-                           subtitle: kind.subtitle,
+                           subtitle: subtitle(for: kind),
                            // 文件名单独占一行：放在右侧会与副标题抢位置、糊成一团。
                            footnote: exported[kind],
                            showsDivider: showsDivider,
@@ -148,11 +150,16 @@ struct BackupExportMenu: View {
                                                 ink: kind.iconInk)
                            },
                            trailing: {
-                               SettingsChevron()
+                               if runningKind == kind {
+                                   ProgressView()
+                               } else {
+                                   SettingsChevron()
+                               }
                            })
         }
         .frame(minHeight: 44)
         .buttonStyle(.pressable)
+        .disabled(runningKind != nil)
         // 稳定的可访问性标识：按钮的可访问性标签是「标题 + 副标题」的拼接串，
         // 靠标识定位比靠文案稳（UI 测试、辅助功能都用得上）。
         .accessibilityIdentifier("export.\(kind.identifier)")
@@ -160,22 +167,36 @@ struct BackupExportMenu: View {
 
     /// 执行导出：成功提示文件名，失败提示原因。
     private func run(_ kind: BackupExportKind) {
-        do {
-            let url: URL
-            switch kind {
-            case .json:
-                url = try BackupService.exportJSON(model.data)
-            case .csv:
-                url = try BackupService.exportCSV(model.data)
-            case .sqlite:
-                url = try BackupService.exportSQLite()
+        guard runningKind == nil else { return }
+        runningKind = kind
+        let snapshot = model.data
+        if kind == .sqlite {
+            defer { runningKind = nil }
+            do {
+                let url = try BackupService.exportSQLite()
+                exported[kind] = url.lastPathComponent
+                model.showToast("已保存到「文件 › 探记」")
+            } catch {
+                model.showToast("导出失败：\(exportErrorText(error))")
             }
-            let name = url.lastPathComponent
-            exported[kind] = name
-            model.showToast("已保存到「文件 › 探记」")
-        } catch {
-            model.showToast("导出失败：\(exportErrorText(error))")
+            return
         }
+        Task { @MainActor in
+            let outcome = await BackupService.exportInBackgroundOutcome(snapshot, csv: kind == .csv)
+            runningKind = nil
+            if let url = outcome.url {
+                exported[kind] = url.lastPathComponent
+                model.showToast("已保存到「文件 › 探记」")
+            } else {
+                model.showToast("导出失败：\(outcome.error ?? "未知错误")")
+            }
+        }
+    }
+
+    /// JSON 是换机迁移入口，必须说清它只带走当前空间。
+    private func subtitle(for kind: BackupExportKind) -> String {
+        guard kind == .json else { return kind.subtitle }
+        return "导出当前「\(model.mode.title)」空间；换机请在两个空间各导出一次"
     }
 
     /// 导出失败的原因文案：优先用自带的中文说明。

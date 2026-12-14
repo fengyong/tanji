@@ -23,12 +23,14 @@ struct PayView: View {
         case detail(Order)
         case payment(order: Order, kind: String)
         case remind(Order)
+        case ledger
 
         var id: String {
             switch self {
             case .detail(let order): return "detail-\(order.id)"
             case .payment(let order, let kind): return "payment-\(order.id)-\(kind)"
             case .remind(let order): return "remind-\(order.id)"
+            case .ledger: return "ledger"
             }
         }
     }
@@ -61,6 +63,8 @@ struct PayView: View {
                 PaymentFormView(order: order, kind: kind) { }
             case .remind(let order):
                 RemindLogView(order: order) { }
+            case .ledger:
+                PaymentLedgerView()
             }
         }
         .navigationTitle("收款")
@@ -276,10 +280,29 @@ struct PayView: View {
                     EmptyState(title: "暂无收款记录", systemImage: "clock")
                 } else {
                     VStack(spacing: 0) {
-                        ForEach(Array(recentPayments.enumerated()), id: \.element.id) { index, payment in
+                        ForEach(Array(recentPayments.enumerated()), id: \.offset) { index, payment in
                             if index > 0 { PayHairLine() }
                             recentRow(payment)
                         }
+                        PayHairLine()
+                        Button {
+                            sheet = .ledger
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text("全部流水 · 共 \(model.filteredPayments.count) 笔")
+                                    .font(Theme.body(12, weight: .semibold))
+                                    .foregroundStyle(Theme.ink)
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right")
+                                    .font(Theme.body(13, weight: .semibold))
+                                    .foregroundStyle(Theme.lineStrong)
+                            }
+                            .padding(.vertical, 14)
+                            .contentShape(Rectangle())
+                        }
+                        .frame(minHeight: 44)
+                        .buttonStyle(.pressable)
+                        .accessibilityIdentifier("pay.ledger")
                     }
                 }
             }
@@ -661,6 +684,7 @@ private struct PayFilterChip: View {
         }
         .frame(minHeight: 44)
         .buttonStyle(.pressable)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

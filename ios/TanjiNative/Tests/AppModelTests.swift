@@ -818,4 +818,84 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(retried, "故障排除后应恢复为成功")
         XCTAssertNil(model.storageAlert, "保存成功后横幅应消失")
     }
+
+    /// 全新安装还没有任何数据空间记录时，必须先让用户明确选一次空间。
+    @MainActor
+    func testFreshInstallRequiresInitialDataSpaceChoice() async {
+        let store = makeStore()
+        let model = AppModel(store: store)
+        await model.load()
+
+        XCTAssertTrue(model.needsDataSpaceChoice)
+        XCTAssertEqual(model.mode, .demo, "未选择前沿用旧版的演示种子预览")
+
+        let completed = await model.completeInitialSpaceChoice(.work)
+        XCTAssertTrue(completed)
+        XCTAssertFalse(model.needsDataSpaceChoice)
+        XCTAssertEqual(model.mode, .work)
+        XCTAssertEqual(store.rememberedMode(), .work)
+        XCTAssertTrue(model.orders.isEmpty)
+    }
+
+    /// 跨日/回前台时，“今天”要翻篇，原来选中的今天也要跟着进入新一天。
+    @MainActor
+    func testDayRolloverMovesSelectedTodayAndCalendarMonth() async throws {
+        let model = await loadedModel(makeStore())
+        let calendar = Format.businessCalendar
+        let target = try XCTUnwrap(calendar.date(byAdding: .month, value: 2, to: Date()))
+        let targetDay = Format.dayString(target)
+
+        model.selectedDay = model.today
+        model.tripMonth = Date()
+        model.refreshDayContext(now: target)
+
+        XCTAssertEqual(model.today, targetDay)
+        XCTAssertEqual(model.selectedDay, targetDay)
+        let shown = calendar.dateComponents([.year, .month], from: model.tripMonth)
+        let wanted = calendar.dateComponents([.year, .month], from: target)
+        XCTAssertEqual(shown.year, wanted.year)
+        XCTAssertEqual(shown.month, wanted.month)
+    }
+
+    /// 同单同分钟同额的两笔收款 id 相同，删除一笔时不能把另一笔一起删掉。
+    @MainActor
+    func testDeletingOneDuplicatePaymentOnlyRemovesThatRow() async throws {
+        let model = await loadedModel(makeStore())
+        let order = SampleOrder.make(id: 1, store: "分次收款", price: 1000, deposit: 0)
+        let savedOrder = await model.saveOrder(order)
+        XCTAssertTrue(savedOrder)
+        let payment = Payment(oid: 1, kind: "尾款", amount: 300,
+                              at: Format.localString(Date()), method: "微信", note: nil)
+        let first = await model.addPayment(payment)
+        let second = await model.addPayment(payment)
+        XCTAssertTrue(first)
+        XCTAssertTrue(second)
+        XCTAssertEqual(model.payments.count, 2)
+
+        let deleted = await model.deletePayment(payment)
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(model.payments.count, 1)
+        XCTAssertEqual(model.payments.first, payment)
+    }
+
+    /// 到账时间不能是未来：否则 App 内会先显示“已结清”，但统计窗口里又找不到这笔收款。
+    @MainActor
+    func testPaymentSubmissionRejectsFuturePaidAt() async throws {
+        let store = makeStore()
+        let order = SampleOrder.make(id: 1, price: 1000, deposit: 200)
+        try store.persist(Snapshot(content: SnapshotContent(data: AppData(orders: [order])), revision: 1,
+                                   savedAt: Format.isoString(), mode: "work"), mode: .work)
+        let model = await loadedModel(store)
+        let submission = PaymentSubmission()
+        let future = Date().addingTimeInterval(3600)
+
+        let saved = await submission.save(model: model, order: order, kind: "定金",
+                                          amountText: "100", paidAt: future,
+                                          method: "微信", note: "")
+
+        XCTAssertFalse(saved)
+        XCTAssertEqual(submission.errorText, "到账时间不能晚于现在")
+        XCTAssertNil(submission.submittedPayment)
+        XCTAssertTrue(model.payments.isEmpty)
+    }
 }

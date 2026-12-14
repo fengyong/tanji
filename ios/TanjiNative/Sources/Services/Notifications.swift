@@ -105,10 +105,11 @@ enum Notifications {
         let overdue = orders.filter { Logic.isOver($0, payments: payments, threshold: threshold) && !Logic.snoozed($0) }
         guard !overdue.isEmpty, notifyEnabled else { return }
         guard await ensurePermission() else { return }
-        let maxDays = overdue.map { Logic.overdueDays($0, payments: payments) }.max() ?? 0
         let content = UNMutableNotificationContent()
         content.title = "探记 · 尾款催收"
-        content.body = "\(overdue.count) 笔尾款已逾期，最长 \(maxDays) 天 —— 今日安排一次跟进"
+        // 这是一条每天重复的通知，内容里的“N 笔 / 最长 X 天”会随时间过期；
+        // 只提醒去 App 里看最新清单，条数由 App 内实时计算。
+        content.body = "有尾款已到催收阈值，打开探记查看催收清单并安排一次跟进"
         content.sound = .default
         var components = DateComponents()
         components.hour = 9
@@ -160,7 +161,7 @@ enum Notifications {
         guard await ensurePermission() else { return }
         let content = UNMutableNotificationContent()
         content.title = "探记 · 催收跟进"
-        let when = days != nil ? "（\(days!) 天前设置的提醒）" : "（\(String(remindAt).prefix(5)) 设的提醒）"
+        let when = days.map { "（\($0) 天前设置的提醒）" } ?? "（\(Format.fmtD(remindAt)) 的提醒）"
         content.body = "「\(order.store)」尾款该跟进了\(when)"
         content.sound = .default
         let components = Format.businessCalendar.dateComponents([.year, .month, .day, .hour, .minute], from: at)

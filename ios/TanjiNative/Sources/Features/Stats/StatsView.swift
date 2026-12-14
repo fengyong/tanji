@@ -172,16 +172,25 @@ struct StatsView: View {
         return HStack(spacing: 10) {
             Chip.method(item.method)
                 .frame(width: 74)
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
+            Group {
+                if model.privacyHidden {
+                    // 占比条的相对长度也是金额信息；隐藏时不留可比较的长短。
                     Capsule()
                         .fill(Theme.ink.opacity(0.07))
-                    Capsule()
-                        .fill(Theme.brand)
-                        .frame(width: max(4, geometry.size.width * ratio))
+                        .frame(height: 7)
+                } else {
+                    GeometryReader { geometry in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Theme.ink.opacity(0.07))
+                            Capsule()
+                                .fill(Theme.brand)
+                                .frame(width: max(4, geometry.size.width * ratio))
+                        }
+                    }
+                    .frame(height: 7)
                 }
             }
-            .frame(height: 7)
             VStack(alignment: .trailing, spacing: 1) {
                 Text(Format.fmtMoney(item.amount, masked: model.privacyHidden))
                     .font(Theme.body(13, weight: .bold))

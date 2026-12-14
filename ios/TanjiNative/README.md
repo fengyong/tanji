@@ -12,6 +12,8 @@
 - **数据兼容**：沿用同样的四张表（`orders` / `payments` / `accounts` / `settings`）与同样的 JSON 备份格式，旧版导出的 JSON 可直接导入。
 - **导出落到「文件」App**：备份写成带日期的 JSON，直接进沙盒 Documents —— 即「文件」App 里的「探记」文件夹；导入用系统文件选择器，默认定位到同一个文件夹。
 - **导入前自动留恢复点**：导入、清空前都会自动存一份快照，可在设置页「恢复替换前的数据」撤回。
+- **两套数据空间**：工作与演示数据完全独立保存；全新安装会先让用户选择空间，设置页始终显示当前空间，演示模式在主页面带「演示数据 · 仅供试用」标记。
+- **逐笔流水**：订单详情与收款页「全部流水」都能看到每笔收款的日期、方式、备注；可删单笔并由提示条撤销。
 
 ## 目录结构
 
@@ -119,7 +121,19 @@ provisioning profile，然后构建 → 手工 `codesign` → 嵌入 profile →
 
 ### 金额隐私
 
-开启后金额用 `••••` 显示，只能经 Face ID 切换（`AmountPrivacy.swift`），状态持久化。
+开启后金额用 `¥✱✱✱` 显示，只能经 Face ID 切换（`AmountPrivacy.swift`），状态持久化。
+隐藏状态下，统计页的每日柱状图、渠道占比条和图表无障碍数据会整体隐藏，避免用长度或读屏反推出金额。
+
+### 切标签页的性能
+
+- 页面需要跨 Tab 跳转时用注入的 `TabSwitcher.open(_:)`，**不要直接持有 `NavigationState`**；
+  否则每次切 Tab 都会让这个页面整页重算（首页曾经因此在每次切换时重算一遍）。
+- `Info.plist` 的 `CADisableMinimumFrameDurationOnPhone` 允许 iPhone 15 Pro 等 ProMotion 设备升到 120Hz；
+  之前的工程没有这个键，所有自绘动画被系统锁在 60Hz。
+- `Format` 缓存日期串解析与金额格式化器，`Logic.upcomingByDay` 先按订单归桶，
+  避免页面切换时成百上千次 DateFormatter / NumberFormatter 初始化。
+- Debug 构建可用 `-tanji-tab-perf` 启动探针：自动切五个 Tab，并用 `CADisplayLink` 输出每段帧间隔统计；
+  `-tanji-reset -tanji-privacy-visible -tanji-tab-perf` 在模拟器或真机控制台即可复测。
 
 ## 已知未验证项
 
@@ -127,7 +141,8 @@ provisioning profile，然后构建 → 手工 `codesign` → 嵌入 profile →
 
 - Face ID 真实流程与系统弹窗。
 - 通知授权与每日催收提醒的实际排程。
-- 相册选择头像、拍照打卡的真实流程。
+- 相册选择头像、裁剪与保存的真实流程。
+- 全新安装的数据空间选择页（只在无任何本机快照时出现；模拟器已验证文案与跳转）。
 - `UIDocumentPickerViewController` 的默认目录与「文件」App 中的「探记」文件夹在真机上的表现。
 
 2026-12-07 交互修订新增的待确认项（都只在模拟器验过）：

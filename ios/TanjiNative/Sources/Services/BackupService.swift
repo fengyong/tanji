@@ -1,5 +1,11 @@
 import Foundation
 
+/// 后台导出的结果：成功给 URL，失败给可直接展示的中文原因。
+struct BackgroundExportOutcome: Sendable {
+    let url: URL?
+    let error: String?
+}
+
 /// 导出与导入。
 ///
 /// 导出：全部写进沙盒 Documents —— 开启文件共享后，「文件」App 的「我的 iPhone → 探记」
@@ -120,12 +126,20 @@ enum BackupService {
     /// 导出放到后台线程做（备份里带缩略图时数据量不小，主线程同步编码 + 写盘会卡界面）。
     /// 返回 nil = 成功；返回非 nil = 失败原因（可直接给用户看）。
     static func exportInBackground(_ data: AppData, folder: URL? = nil, csv: Bool = false) async -> String? {
+        await exportInBackgroundOutcome(data, folder: folder, csv: csv).error
+    }
+
+    /// 后台导出并拿到落盘 URL，给需要在设置页显示文件名的调用方用。
+    static func exportInBackgroundOutcome(_ data: AppData,
+                                          folder: URL? = nil,
+                                          csv: Bool = false) async -> BackgroundExportOutcome {
         await Task.detached(priority: .userInitiated) {
             do {
-                _ = try csv ? exportCSV(data, folder: folder) : exportJSON(data, folder: folder)
-                return nil
+                let url = try csv ? exportCSV(data, folder: folder) : exportJSON(data, folder: folder)
+                return BackgroundExportOutcome(url: url, error: nil)
             } catch {
-                return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                return BackgroundExportOutcome(url: nil, error: message)
             }
         }.value
     }

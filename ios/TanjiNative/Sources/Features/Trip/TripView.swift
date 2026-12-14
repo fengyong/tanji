@@ -203,7 +203,7 @@ struct TripView: View {
                             count: list.count,
                             badge: Logic.dayBadge(count: list.count, sum: list.reduce(0) { $0 + $1.price }, rules: model.medalRules),
                             isSelected: iso == model.selectedDay,
-                            isToday: iso == Format.today()) {
+                            isToday: iso == model.today) {
                     selectDay(iso)
                 }
             }
@@ -213,20 +213,23 @@ struct TripView: View {
     // MARK: - 未来 7 天
 
     private var weekSection: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        let summary = week
+        let totalCount = summary.reduce(0) { $0 + $1.count }
+        let totalSum = summary.reduce(0) { $0 + $1.sum }
+        return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
-                Text(weekTitle)
+                Text(totalCount > 0 ? "未来 7 天 · \(totalCount) 单" : "未来 7 天 · 暂无档期")
                     .font(Theme.body(12, weight: .heavy))
                     .foregroundStyle(Theme.ink)
                 Spacer(minLength: 0)
-                if weekSum > 0 {
-                    MoneyText(value: weekSum, masked: model.privacyHidden, font: Theme.body(12, weight: .bold))
+                if totalSum > 0 {
+                    MoneyText(value: totalSum, masked: model.privacyHidden, font: Theme.body(12, weight: .bold))
                 }
             }
             .padding(.top, 18)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(Array(week.enumerated()), id: \.element.day) { index, item in
+                    ForEach(Array(summary.enumerated()), id: \.element.day) { index, item in
                         weekCell(item, index: index)
                     }
                 }
@@ -264,6 +267,9 @@ struct TripView: View {
         }
         .frame(minHeight: 44)
         .buttonStyle(.pressable)
+        .accessibilityLabel("\(weekday) \(item.day.dropFirst(5))，"
+            + (item.count > 0 ? "\(item.count) 单" : "没有预约"))
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     // MARK: - 当日行程
@@ -458,19 +464,12 @@ struct TripView: View {
 
     /// 未来 7 天（对应 Web 的 upcoming7）。
     private var week: [Logic.DaySummary] {
-        Logic.upcomingByDay(orders: scopedOrders, fromISO: Format.today(), days: 7)
-    }
-
-    private var weekCount: Int { week.reduce(0) { $0 + $1.count } }
-    private var weekSum: Double { week.reduce(0) { $0 + $1.sum } }
-
-    private var weekTitle: String {
-        weekCount > 0 ? "未来 7 天 · \(weekCount) 单" : "未来 7 天 · 暂无档期"
+        Logic.upcomingByDay(orders: scopedOrders, fromISO: model.today, days: 7)
     }
 
     /// 当日分区标题（对应 Web 的 sec-title）。
     private var daySectionTitle: String {
-        var title = model.selectedDay == Format.today()
+        var title = model.selectedDay == model.today
             ? "今日行程"
             : "\(dayParts(model.selectedDay).month)月\(dayParts(model.selectedDay).day)日 · 周\(Format.dowOf(model.selectedDay))"
         let sum = dayOrders.reduce(0) { $0 + $1.price }
@@ -489,7 +488,7 @@ struct TripView: View {
 
     /// 「今天 / 明天」后缀（对应 Web 的 tag）。
     private func relativeTag(_ day: String) -> String {
-        let label = Format.relativeDayLabel(day, baseDay: Format.today())
+        let label = Format.relativeDayLabel(day, baseDay: model.today)
         guard let range = label.range(of: " · ") else { return "" }
         let tag = String(label[range.upperBound...])
         return (tag == "今天" || tag == "明天") ? " · \(tag)" : ""
@@ -562,7 +561,7 @@ struct TripView: View {
     /// 回到今天（对应 Web 的 mtoday 动作）。
     private func jumpToday() {
         model.tripMonth = Date()
-        model.selectedDay = Format.today()
+        model.selectedDay = model.today
     }
 
     /// 月历格子里的 'YYYY-MM-DD'。
@@ -616,7 +615,10 @@ private struct TripDayCell: View {
         }
         .frame(minHeight: 44)
         .buttonStyle(.pressable)
-        .accessibilityLabel("\(day) 日，\(count) 个预约")
+        .accessibilityLabel("\(day) 日\(isToday ? "，今天" : "")，\(count) 个预约"
+            + (badge.map { "，\($0.title)" } ?? ""))
+        .accessibilityValue(isSelected ? "已选中" : "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var background: Color {

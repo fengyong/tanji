@@ -129,25 +129,22 @@ struct FormChoiceChip: View {
     static let labelMinHeight: CGFloat = 20
 
     var body: some View {
-        if selected {
-            chip
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.ink)
-        } else {
-            chip
-                .buttonStyle(.bordered)
-                .tint(Theme.ink2)
-        }
-    }
-
-    private var chip: some View {
         Button(action: action) {
             Text(title)
                 .font(Theme.body(15, weight: .semibold))
+                .foregroundStyle(selected ? Theme.onAccent : Theme.ink)
                 .frame(minHeight: FormChoiceChip.labelMinHeight)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(selected ? Theme.ink : Theme.paperDeep, in: Capsule())
+                .overlay(Capsule().stroke(selected ? .clear : Theme.line, lineWidth: 1))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.pressable)
         .modifier(ChipIdentifier(identifier: identifier))
         .modifier(ChipAccessibilityLabel(label: accessibilityLabel))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

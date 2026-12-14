@@ -24,11 +24,18 @@ struct ScreenBackground: View {
 /// 原来这里是一整块自绘顶栏（眉题 + 大标题 + 副标题 + 一排自绘按钮），
 /// 现在大标题与动作归系统导航栏，本组件只承担「标题说不完的那句话」。
 struct ScreenIntro: View {
+    @EnvironmentObject private var model: AppModel
     var eyebrow: String?
     var subtitle: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
+            // 演示数据用演示种子、日期按今天生成，不标出来很容易被当成真实账本。
+            // 工作空间不在这条说明行里重复占位，设置页会明确显示当前空间。
+            if model.mode == .demo {
+                DataSpaceBadge(mode: .demo)
+                    .padding(.bottom, 3)
+            }
             if let eyebrow {
                 Text(eyebrow)
                     .font(Theme.body(12.5, weight: .semibold))
@@ -46,6 +53,23 @@ struct ScreenIntro: View {
         // 原来这行是自绘顶栏的底部留白；换成系统导航栏后由这里补上，
         // 否则说明行会直接贴住下面第一个分区。
         .padding(.bottom, 16)
+    }
+}
+
+/// 当前数据空间的小标签：设置页常驻，首页/订单等页面在演示模式显示。
+struct DataSpaceBadge: View {
+    let mode: DataSpace
+
+    var body: some View {
+        Text(mode == .demo ? "演示数据 · 仅供试用" : "工作数据")
+            .font(Theme.body(10.5, weight: .bold))
+            .foregroundStyle(mode == .demo ? Theme.orange : Theme.ink2)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(mode == .demo ? Theme.orangeSoft : Theme.paperDeep, in: Capsule())
+            .overlay(Capsule().stroke(mode == .demo ? Color.clear : Theme.line, lineWidth: 1))
+            .accessibilityLabel("当前数据空间：\(mode.title)"
+                + (mode == .demo ? "，仅供试用" : ""))
     }
 }
 
@@ -164,6 +188,7 @@ struct AccountFilterBar: View {
         }
         .frame(minHeight: 44)
         .buttonStyle(.pressable)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

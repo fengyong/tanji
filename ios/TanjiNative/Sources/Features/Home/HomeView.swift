@@ -9,7 +9,7 @@ import SwiftUI
 /// 与 Web 版的 `data-act="tab"` 口径一致；切过去之前先预置目标页的筛选状态。
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var nav: NavigationState
+    @EnvironmentObject private var tabSwitcher: TabSwitcher
 
     /// 单一 sheet 载荷：避免同一视图上挂两个 sheet 修饰符。
     private enum Sheet: Identifiable {
@@ -52,7 +52,7 @@ struct HomeView: View {
             case .newOrder:
                 OrderFormView(order: nil)
             case .share:
-                ScheduleShareSheet(day: Format.today(), orders: scopedOrders)
+                ScheduleShareSheet(day: model.today, orders: scopedOrders)
             }
         }
         .onChange(of: model.debugOpenOrderForm) { _, want in
@@ -98,8 +98,9 @@ struct HomeView: View {
     }
 
     private var headerEyebrow: String {
-        let parts = Format.businessCalendar.dateComponents([.month, .day], from: Date())
-        return "\(parts.month ?? 0)月\(parts.day ?? 0)日 · 周\(Format.dowOf(Format.today()))"
+        guard let date = Format.parseDay(model.today) else { return "" }
+        let parts = Format.businessCalendar.dateComponents([.month, .day], from: date)
+        return "\(parts.month ?? 0)月\(parts.day ?? 0)日 · 周\(Format.dowOf(model.today))"
     }
 
     private var headerSubtitle: String {
@@ -121,7 +122,7 @@ struct HomeView: View {
                 meta: nextMeta(next),
                 secondaryTitle: "查看预约",
                 secondaryAction: { sheet = .detail(next) },
-                primaryTitle: "到店打卡",
+                primaryTitle: "标记已拍摄",
                 primaryAction: { punch(next) })
         } else if !todays.isEmpty {
             nextEmptyCard(
@@ -420,7 +421,7 @@ struct HomeView: View {
     private var scopedOrders: [Order] { model.filteredOrders }
 
     private var todays: [Order] {
-        let today = Format.today()
+        let today = model.today
         return scopedOrders
             .filter { $0.appt.hasPrefix(today) }
             .sorted { $0.appt < $1.appt }
@@ -432,7 +433,7 @@ struct HomeView: View {
 
     /// 下一趟未拍摄的预约（今天之后）。
     private var nextUpcoming: Order? {
-        let today = Format.today()
+        let today = model.today
         return scopedOrders
             .filter { order in
                 guard order.appt.count >= 10 else { return false }
@@ -504,11 +505,11 @@ struct HomeView: View {
 
     // MARK: - 动作
 
-    /// 到店打卡。
+    /// 标记已拍摄（原生版只记录当前时间，不采集照片或定位）。
     private func punch(_ order: Order) {
         Task {
             if await model.advance(order, field: .shot) {
-                model.showToast("已记录实际拍摄时间 ✓")
+                model.showToast("已标记拍摄")
             }
         }
     }
@@ -540,20 +541,20 @@ struct HomeView: View {
     /// 跳到「行程」标签：预置今天。
     private func gotoTrip() {
         model.tripMonth = Date()
-        model.selectedDay = Format.today()
-        nav.selectedTab = .trip
+        model.selectedDay = model.today
+        tabSwitcher.open(.trip)
     }
 
     /// 跳到「订单」标签：预置待发片筛选。
     private func gotoSending() {
         model.orderChip = "doing"
-        nav.selectedTab = .orders
+        tabSwitcher.open(.orders)
     }
 
     /// 跳到「统计」标签：预置本月。
     private func gotoStats() {
         model.statsPeriod = "M"
-        nav.selectedTab = .stats
+        tabSwitcher.open(.stats)
     }
 
     /// 跳到「收款」标签：预置催收筛选。
@@ -561,13 +562,13 @@ struct HomeView: View {
         model.payBucket = scopedOrders.contains {
             Logic.isOver($0, payments: model.payments, threshold: model.threshold) && !Logic.snoozed($0)
         } ? "over" : "snoozed"
-        nav.selectedTab = .pay
+        tabSwitcher.open(.pay)
     }
 }
 
 // MARK: - 今日拍摄行
 
-/// 今日拍摄行：预约时间 + 商家 + 状态标签 + 价格 + 到店打卡。
+/// 今日拍摄行：预约时间 + 商家 + 状态标签 + 价格 + 标记已拍摄。
 private struct HomeTodayRow: View {
     let order: Order
     let account: Account?
@@ -630,7 +631,7 @@ private struct HomeTodayRow: View {
                 }
                 Spacer(minLength: 0)
                 if (order.shotAt ?? "").isEmpty {
-                    HomeMiniButton(title: "到店打卡", action: onPunch)
+                    HomeMiniButton(title: "标记已拍摄", action: onPunch)
                 }
             }
             .padding(.leading, 71)

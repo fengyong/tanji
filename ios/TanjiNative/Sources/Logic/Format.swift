@@ -33,9 +33,25 @@ enum Format {
         return formatter
     }()
 
+    /// 日期串解析很贵（会进 ICU），且同一批 `appt` / `paidAt` 在每次页面刷新、切换标签页时都会被反复解析。
+    /// 用线程安全的 NSCache 缓存已经解析成功的结果，避免切页时成百上千次 DateFormatter 调用。
+    private static let localParseCache: NSCache<NSString, NSDate> = {
+        let cache = NSCache<NSString, NSDate>()
+        cache.countLimit = 512
+        return cache
+    }()
+    private static let dayParseCache: NSCache<NSString, NSDate> = {
+        let cache = NSCache<NSString, NSDate>()
+        cache.countLimit = 512
+        return cache
+    }()
+
     /// 解析 'YYYY-MM-DDTHH:mm'，可带 0-59 秒与 1-3 位毫秒；非法返回 nil。
     static func parseLocal(_ value: String?) -> Date? {
-        guard let value, value.range(of: localPattern, options: .regularExpression) == value.startIndex..<value.endIndex else {
+        guard let value else { return nil }
+        let cacheKey = value as NSString
+        if let cached = localParseCache.object(forKey: cacheKey) { return cached as Date }
+        guard value.range(of: localPattern, options: .regularExpression) == value.startIndex..<value.endIndex else {
             return nil
         }
         let head = String(value.prefix(16))
@@ -50,17 +66,25 @@ enum Format {
               local.hour == hour, local.minute == minute
         else { return nil }
         let suffix = value.dropFirst(16)
-        guard !suffix.isEmpty else { return date }
+        if suffix.isEmpty {
+            localParseCache.setObject(date as NSDate, forKey: cacheKey)
+            return date
+        }
         let secondsText = String(suffix.dropFirst().prefix(2))
         guard let seconds = Int(secondsText), seconds <= 59 else { return nil }
         let fractionText = suffix.count > 3 ? String(suffix.dropFirst(4)) : ""
         let milliseconds = fractionText.isEmpty ? 0 : Int(fractionText.padding(toLength: 3, withPad: "0", startingAt: 0)) ?? 0
-        return date.addingTimeInterval(Double(seconds) + Double(milliseconds) / 1000)
+        let result = date.addingTimeInterval(Double(seconds) + Double(milliseconds) / 1000)
+        localParseCache.setObject(result as NSDate, forKey: cacheKey)
+        return result
     }
 
     /// 解析 'YYYY-MM-DD'
     static func parseDay(_ value: String?) -> Date? {
-        guard let value, value.range(of: dayPattern, options: .regularExpression) == value.startIndex..<value.endIndex,
+        guard let value else { return nil }
+        let cacheKey = value as NSString
+        if let cached = dayParseCache.object(forKey: cacheKey) { return cached as Date }
+        guard value.range(of: dayPattern, options: .regularExpression) == value.startIndex..<value.endIndex,
               let date = dayFormatter.date(from: value) else { return nil }
         let parts = value.split(separator: "-")
         guard parts.count == 3, let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else {
@@ -68,6 +92,7 @@ enum Format {
         }
         let local = businessCalendar.dateComponents([.year, .month, .day], from: date)
         guard local.year == year, local.month == month, local.day == day else { return nil }
+        dayParseCache.setObject(date as NSDate, forKey: cacheKey)
         return date
     }
 
@@ -114,15 +139,20 @@ enum Format {
         return "¥" + moneyText(value)
     }
 
-    /// 金额本体（不带符号）
-    static func moneyText(_ value: Double) -> String {
+    /// 金额格式化器。NumberFormatter 初始化很贵，页面每次刷新又会格式化几十次金额；复用同一个只读实例。
+    private static let moneyFormatter: NumberFormatter = {
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.numberStyle = .decimal
         formatter.maximumFractionDigits = 2
         formatter.minimumFractionDigits = 0
         formatter.usesGroupingSeparator = true
-        return formatter.string(from: NSNumber(value: value)) ?? String(value)
+        return formatter
+    }()
+
+    /// 金额本体（不带符号）
+    static func moneyText(_ value: Double) -> String {
+        moneyFormatter.string(from: NSNumber(value: value)) ?? String(value)
     }
 
     /// 轴刻度用的紧凑金额：12800 → 1.28万

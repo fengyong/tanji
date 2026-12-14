@@ -40,3 +40,17 @@ final class NavigationState: ObservableObject {
         #endif
     }
 }
+
+/// 页面用来“切到另一个标签页”的窄接口。
+///
+/// 页面只需要写 `selectedTab`，不需要订阅它；如果页面直接持有 `NavigationState`，
+/// 每次切 Tab 都会把该页面（比如首页）一起重算，造成一次无谓的大面积布局。
+/// 这个对象没有任何 `@Published`，因此持有它不会因为切页而触发重绘。
+@MainActor
+final class TabSwitcher: ObservableObject {
+    weak var navigation: NavigationState?
+
+    func open(_ tab: AppTab) {
+        navigation?.selectedTab = tab
+    }
+}

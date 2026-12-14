@@ -184,6 +184,8 @@ model.privacyHidden   // 金额隐私（只能经 Face ID 切换）
 model.accountFilter: Int?   // 全局账号筛选（nil = 全部）
 model.orderQuery / model.orderChip / model.payBucket / model.statsPeriod
 model.selectedDay / model.tripMonth
+model.today             // 当前自然日；跨日/回前台由 refreshDayContext() 刷新
+model.needsDataSpaceChoice   // 全新安装尚未选工作/演示空间
 model.settingsPresented       // 设置页 sheet
 
 model.filteredOrders / model.filteredPayments   // 已按账号筛选
@@ -194,6 +196,8 @@ model.account(_:) / model.order(_:) / model.payments(of:)
 model.providerList
 
 await model.load()
+model.refreshDayContext(now:)   // 午夜、系统时间/时区变化或回前台调用；原“今天”被选中时跟着翻篇
+await model.completeInitialSpaceChoice(DataSpace) -> Bool   // 首次启动的空间选择
 await model.save() -> Bool            // 是否落盘成功
 await model.replaceData(AppData, keepNotifyEnabled:) -> Bool
 await model.restoreFromCheckpoint() -> Bool
@@ -217,7 +221,8 @@ OrdersView.chipItems(for: [Order]) -> [(String, String)]   // 订单页五段筛
 await model.advance(order, field: .shot/.submitted/.short/.long) -> Bool
 await model.toggleReceipt(orderId:, kind: "定金"/"尾款") -> Bool
 await model.revokeReceipt(orderId:, kind: "定金"/"尾款") -> Bool   // 撤销这一期全部痕迹（流水 + 旧标记），部分收款也能撤
-await model.addPayment(Payment) / deletePayment(Payment) -> Bool
+await model.addPayment(Payment) / deletePayment(Payment) -> Bool   // deletePayment 只删具体那一条，不按 Payment.id 整批删
+model.restoreDeletedPaymentAction(for: Payment) -> ToastAction     // 删除单笔流水后的「撤销」
 await model.setRemind(orderId:, days: 1/3/7) / clearRemind(orderId:) -> Bool
 await model.addRemindEntry(orderId:, note:) -> Bool
 await model.setExpectPayAt(orderId:, value:) / setReviewResult(orderId:, value:) / setPublishedAt(orderId:, value:) -> Bool
@@ -231,6 +236,7 @@ model.showToast("文案")
 // 提示条宿主仲裁（ToastHost.swift 用）
 nav.registerToastHost(UUID) / nav.unregisterToastHost(UUID)
 nav.activeToastHostID: UUID?        // 当前该显示提示条的宿主（栈顶）
+TabSwitcher.open(AppTab)            // 页面跨 Tab 跳转；不订阅 selectedTab，避免切页重算页面
 ```
 
 **写接口统一返回 `Bool`（是否落盘成功）**：落盘失败时返回 `false`，内存里的改动保留，
@@ -247,15 +253,19 @@ nav.activeToastHostID: UUID?        // 当前该显示提示条的宿主（栈�
 nav.selectedTab          // 当前标签页（AppTab：home/trip/orders/pay/stats）
 ```
 
-**跨标签跳转**：直接改 `nav.selectedTab`（`.home` / `.trip` / `.orders` / `.pay` / `.stats`），
-不要弹「请在底部切到…」这种提示——选中态在状态中枢里，任何页面都能切。
+**跨标签跳转**：页面里用注入的 `TabSwitcher.open(.trip)`（`.home` / `.trip` / `.orders` / `.pay` / `.stats`），
+不要弹「请在底部切到…」这种提示。**不要为了切 Tab 让页面直接 `@EnvironmentObject var nav: NavigationState`**：
+那会让该页面订阅每次 `selectedTab` 变化，点一次底部标签就整页重算一次（首页曾因此重算整套列表）。
+`RootView` 负责把 `TabSwitcher` 接到 `NavigationState`；`TabView(selection:)` 和 `ToastHost` 仍订阅 `NavigationState`。
+`OrderFormView` 在 sheet 内读取当前 tab 用于保存后的跳转，不受这条规则影响。
 跳转前先预置目标页的筛选状态（如 `model.statsPeriod = "M"`、`model.payBucket = "over"`）。
 
 ## 4.1 测试约定
 
 - UI 测试启动参数（都只在 Debug 构建生效，见 `Sources/App/DebugSelfCheck.swift`）：
   - `-tanji-reset`：把数据重置成 Demo 种子。UI 测试会推进订单状态、打卡，
-    不重置的话后一个用例的起点会被前一个改掉。
+    不重置的话后一个用例的起点会被前一个改掉。Debug 下带这个参数还会跳过全新安装的
+    数据空间选择页并把当前空间记成演示，保证测试起点仍是 Demo。
   - `-tanji-privacy-hidden` / `-tanji-privacy-visible`：强制金额隐藏 / 可见。
     隐藏状态跨启动保留，上一个用例留下的会影响下一个；要「金额可见」开头的用例带上后者。两个都给时以隐藏为准。
   - `-tanji-notify-denied`：把通知中心换成「系统权限已被拒」的假实现（XCUITest 没法重置通知权限）。
@@ -270,7 +280,9 @@ nav.selectedTab          // 当前标签页（AppTab：home/trip/orders/pay/stat
   `account.level.Lv.5` / `account.level.Lv.6` / `account.level.Lv.7`、`account.save`、
   `medal.busyOrders` / `medal.salesAmount` / `medal.hotOrders` / `medal.aceAmount`、`medal.save`、
   `payment.amount` / `payment.save` / `payment.privacyNotice`、`remind.save`、
-  `privacy.toggle`（顶栏金额眼睛）、`storage.alert`（存储异常横幅）、
+  `privacy.toggle`（顶栏金额眼睛）、`privacy.switch` / `notify.switch`（设置页原生开关）、
+  `pay.ledger`（全部流水入口）、`space.choose.work` / `space.choose.demo`（首次启动空间选择）、
+  `storage.alert`（存储异常横幅）、
   `keyboard.done`（数字键盘上方的「完成」浮钮）、`avatar.crop.confirm`。
 - `.plain` 按钮的可访问性标签是「标题 + 副标题」的拼接串，
   只能用 `label CONTAINS` 匹配，**不能等值匹配**。
@@ -445,7 +457,26 @@ WrapLayout(spacing: 6, lineSpacing: 6) { ... }   // 标签行折行（Sources/De
   横幅只把图标和文字合成一个元素，两个按钮各自独立。
 - **订单页筛选五段各带笔数**（用户 2026-12-12 定：保持五段，不恢复 Web 版的六段）：
   笔数在账号筛选后的全部订单里数，不受搜索词和当前选中段影响。UI 测试找分段按「label BEGINSWITH」匹配，不能等值匹配。
-- **收款页「最近收款」旁有「导出流水 ›」**（`pay.export`）：导出的是和设置页「导出 CSV」同一份文件。
+- **收款页「最近收款」旁有「导出流水 ›」**（`pay.export`）：导出的是和设置页「导出 CSV」同一份文件；
+  卡片底部有「全部流水」入口（`pay.ledger`），订单详情也列出这张单的逐笔流水。
+- **单笔流水可删**：详情页流水行与「全部流水」行尾的「…」菜单确认后只删那一笔，提示条带「撤销」；
+  整期「撤销定金/尾款记录」仍保留，但文案明确写「全部」。
+- **数据空间必须始终可辨**：全新安装先弹空间选择页；设置页「数据空间」标题带当前空间徽标；
+  切换行标题直接写「切换到工作/演示数据」；清空、导入、恢复确认与备份说明都要带当前空间名。
+  演示模式在五个主页面的大标题下方显示「演示数据 · 仅供试用」。
+- **设置页的开关原生化**：隐私模式、每日提醒用真正的 `Toggle`（不再是整行按钮），
+  权限被拒时卡片里另起一行「打开系统通知设置」；阈值 ± 到边界时禁用并带读屏标签。
+- **选中态药丸不要用系统 `borderedProminent` + 动态浅色 tint**：深色下主题 `Theme.ink` 会接近白色，
+  系统仍按浅底取白字，整颗药丸无法阅读。统一用 `Theme.ink` 背景 + `Theme.onAccent` 文字的自绘样式
+  （或固定深墨绿），并标 `.accessibilityAddTraits(.isSelected)`。
+- **账号色板用 4×2 网格**，每格命中区 ≥ 44pt；账号色 `ink` 在浅色下已加深，和自身 `background`、
+  选中态 `onAccent` 都要过 4.5:1（`ThemeTests` 有逐色断言）。
+- **订单表单的字段顺序**：第一组是商家、总价、定金、预约时间（高频录入首屏完成）；地点、类型、账号归属、
+  结算、服务商放第二组；组队、正片/副片、送审、联系方式、备注放第三组。
+- **订单页行内也支持「标记已拍摄」**；首页、详情、列表都只写「标记已拍摄」——原生版不拍照、不取定位，
+  不使用容易误解的「到店打卡」。
+- **金额隐藏时图表整体换成说明**：每日实收图在打码状态下不渲染柱子、摘要、最高单日日期，
+  也不留给 Swift Charts 自动生成无障碍数值的机会；渠道占比条在隐藏时只留中性轨道。
 - **行程页左右滑切日**：横向位移 ≥ 56、纵向 ≤ 48、横向 ≥ 纵向 × 1.35、0.8 秒内滑完；左滑去后一天。
   手势只挂在月历和当日行程两块上，「未来 7 天」横条上的滑动是横条自己的滚动。
 - **每日实收图在没有实收时显示 `EmptyState`**，不画空图，也不显示全 0 的摘要格。
@@ -508,6 +539,9 @@ struct PaymentFormView: View {
     var onSaved: (() -> Void)?
 }
 
+// 全部流水（当前账号筛选范围内）；单笔删除有确认与提示条撤销
+struct PaymentLedgerView: View {}
+
 // 记一次催收跟进
 struct RemindLogView: View {
     let order: Order
@@ -547,7 +581,8 @@ struct DocumentPicker: UIViewControllerRepresentable {
 
 弹层统一用 `.sheet(item:)` / `.sheet(isPresented:)` 呈现，内部 `@Environment(\.dismiss) private var dismiss` 关闭。
 其中 `OrderFormView` / `PaymentFormView` / `RemindLogView` / `ExpectPayView` / `AccountFormView` 的界面层是
-`FormSheet`（见 5.3）；`AssignAccountView` / `ImportBackupView` / `SettingsSchemaView` 和详情里的改挂账号弹层也是。
+`FormSheet`（见 5.3）；`AssignAccountView` / `ImportBackupView` / `PaymentLedgerView` / `SettingsSchemaView`
+和详情里的改挂账号弹层也是。
 这些 `init` 签名和回调不变。
 
 ## 8. Web 版对应源码（写界面前必读）

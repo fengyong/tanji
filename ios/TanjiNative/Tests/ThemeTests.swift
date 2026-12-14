@@ -83,6 +83,27 @@ final class ThemeTests: XCTestCase {
         XCTAssertGreaterThan(sub.contrastRatio(with: card), 4.5, "浅色下次级文字在卡片上也要过 4.5:1")
     }
 
+    /// 账号筛选条/徽标和选中药丸都直接用主题色；颜色表自身必须守住 4.5:1。
+    func testAccountSwatchAndSelectedChipContrastInBothAppearances() {
+        for style in [UIUserInterfaceStyle.light, UIUserInterfaceStyle.dark] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let onAccent = UIColor(Theme.onAccent).resolvedColor(with: traits)
+            for swatch in AccountPalette.swatches {
+                let ink = UIColor(swatch.ink).resolvedColor(with: traits)
+                let background = UIColor(swatch.background).resolvedColor(with: traits)
+                XCTAssertGreaterThan(ink.contrastRatio(with: background), 4.5,
+                                     "\(swatch.name) 字色/底色在 \(style == .dark ? "深色" : "浅色")下不足 4.5:1")
+                XCTAssertGreaterThan(onAccent.contrastRatio(with: ink), 4.5,
+                                     "\(swatch.name) 选中态文字/底色在 \(style == .dark ? "深色" : "浅色")下不足 4.5:1")
+            }
+
+            // 通用选项药丸（如结算方式、收款方式）：选中背景 Theme.ink + 文字 Theme.onAccent。
+            let ink = UIColor(Theme.ink).resolvedColor(with: traits)
+            XCTAssertGreaterThan(onAccent.contrastRatio(with: ink), 4.5,
+                                 "选中药丸的墨绿/墨色对比度不足 4.5:1")
+        }
+    }
+
     /// 字号一路放到 AX5（不再封顶）。
     ///
     /// 之前封顶在 AX4 是为了绕开「订单行标签撑宽整行」的溢出，

@@ -125,39 +125,14 @@ struct OrderFormView: View {
                   confirmIdentifier: "order.save",
                   onConfirm: { save() }) {
             Section {
-                FormFieldRow("品名 / 商家") {
+                FormFieldRow("品名 / 商家 *") {
                     TextField("如：澄川咖啡 · 滨江店", text: $store)
                         .multilineTextAlignment(.trailing)
                         .font(Theme.body(17))
                         .foregroundStyle(Theme.ink)
                         .accessibilityIdentifier("order.field.store")
                 }
-                FormFieldRow("地点") {
-                    TextField("如：万象城 3 层", text: $location)
-                        .multilineTextAlignment(.trailing)
-                        .font(Theme.body(17))
-                        .foregroundStyle(Theme.ink)
-                        .accessibilityIdentifier("order.field.location")
-                }
-                // 原生 Picker 自带「标签 + 当前值 + 箭头」的行样式，不用再包一层。
-                Picker("类型", selection: $cat) {
-                    ForEach(categoryOptions, id: \.self) { item in
-                        Text(item).tag(item)
-                    }
-                }
-                if model.isMultiAccount {
-                    accountRow
-                }
-                appointmentRow
-                settleViaBlock
-                providerBlock
-                TextField("输入自定义服务商…保存后自动记入预设", text: $providerCustom)
-                    .font(Theme.body(17))
-                    .foregroundStyle(Theme.ink)
-                    .onChange(of: providerCustom) { _, newValue in
-                        if !newValue.isEmpty { provider = "" }
-                    }
-                FormFieldRow("总价（¥）") {
+                FormFieldRow("总价（¥）*") {
                     TextField(model.privacyHidden ? "¥✱✱✱" : "0", text: priceBinding)
                         .keyboardType(.numberPad)
                         .multilineTextAlignment(.trailing)
@@ -176,12 +151,40 @@ struct OrderFormView: View {
                         .disabled(moneyLocked)
                         .focused($moneyField, equals: .deposit)
                 }
+                appointmentRow
                 conflictRow
             } footer: {
                 if let moneyHelpText {
                     Text(moneyHelpText)
                         .listRowBackground(Color.clear)
                 }
+            }
+
+            Section {
+                FormFieldRow("地点") {
+                    TextField("如：万象城 3 层", text: $location)
+                        .multilineTextAlignment(.trailing)
+                        .font(Theme.body(17))
+                        .foregroundStyle(Theme.ink)
+                        .accessibilityIdentifier("order.field.location")
+                }
+                // 原生 Picker 自带「标签 + 当前值 + 箭头」的行样式，不用再包一层。
+                Picker("类型", selection: $cat) {
+                    ForEach(categoryOptions, id: \.self) { item in
+                        Text(item).tag(item)
+                    }
+                }
+                if model.isMultiAccount {
+                    accountRow
+                }
+                settleViaBlock
+                providerBlock
+                TextField("输入自定义服务商…保存后自动记入预设", text: $providerCustom)
+                    .font(Theme.body(17))
+                    .foregroundStyle(Theme.ink)
+                    .onChange(of: providerCustom) { _, newValue in
+                        if !newValue.isEmpty { provider = "" }
+                    }
             }
 
             Section {
@@ -912,33 +915,30 @@ private struct AccountPickChip: View {
     let action: () -> Void
 
     var body: some View {
-        if selected {
-            chip
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.ink)
-        } else {
-            chip
-                .buttonStyle(.bordered)
-                .tint(Theme.ink2)
-        }
-    }
-
-    private var chip: some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 if multiSelect, selected {
                     Image(systemName: "checkmark")
                         .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Theme.onAccent)
                 }
                 AccountMark(account: account, side: 20, fontSize: 11)
                 // 昵称设上限：流式布局按理想宽度排，名字太长会把这一行撑出去。
                 Text(account.name)
                     .font(Theme.body(15, weight: .semibold))
+                    .foregroundStyle(selected ? Theme.onAccent : Theme.ink)
                     .lineLimit(1)
                     .frame(maxWidth: 132)
             }
             .frame(minHeight: FormChoiceChip.labelMinHeight)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(selected ? Theme.ink : Theme.paperDeep, in: Capsule())
+            .overlay(Capsule().stroke(selected ? .clear : Theme.line, lineWidth: 1))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.pressable)
         .accessibilityLabel("账号 \(account.name)")
         .accessibilityIdentifier("order.account.\(account.id)")
         .accessibilityAddTraits(selected ? [.isSelected] : [])

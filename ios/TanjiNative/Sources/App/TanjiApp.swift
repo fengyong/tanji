@@ -1,15 +1,18 @@
 import SwiftUI
+import UIKit
 
 @main
 struct TanjiApp: App {
     @StateObject private var model = AppModel()
     @StateObject private var nav = NavigationState()
+    @StateObject private var tabSwitcher = TabSwitcher()
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(model)
                 .environmentObject(nav)
+                .environmentObject(tabSwitcher)
                 .tint(Theme.brand)
                 .task {
                     await model.load()
@@ -39,6 +42,12 @@ struct TanjiApp: App {
                     #endif
                     await model.restoreAmountPrivacy()
                     await model.syncNotifications()
+                    model.refreshDayContext()
+                    #if DEBUG
+                    if DebugSelfCheck.tabSwitchPerfProbe {
+                        await TabSwitchPerfProbe.shared.run(nav: nav)
+                    }
+                    #endif
                 }
         }
     }
@@ -48,8 +57,10 @@ struct TanjiApp: App {
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var nav: NavigationState
+    @EnvironmentObject private var tabSwitcher: TabSwitcher
     /// 系统「文字大小」档位。写进全局缩放器后，所有品牌字号跟着放大。
     @Environment(\.sizeCategory) private var sizeCategory
+    @Environment(\.scenePhase) private var scenePhase
     /// 持有全局缩放器并订阅它：字号档一变，这里重绘，子视图重新求值。
     @ObservedObject private var scale = ThemeScale.shared
 
@@ -67,9 +78,18 @@ struct RootView: View {
         }
         .onAppear {
             ThemeScale.shared.sizeCategory = sizeCategory
+            tabSwitcher.navigation = nav
         }
         .onChange(of: sizeCategory) { _, newValue in
             ThemeScale.shared.sizeCategory = newValue
+        }
+        // 跨日时“今天 / 今日行程 / 逾期天数”要自动翻篇。
+        // 系统时间变更通知覆盖午夜、时区和手动改时间；scenePhase 覆盖后台过夜后回前台。
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model.refreshDayContext() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            model.refreshDayContext()
         }
     }
 
@@ -100,6 +120,9 @@ struct RootView: View {
             }
             .sheet(isPresented: $model.settingsPresented) {
                 SettingsView()
+            }
+            .fullScreenCover(isPresented: $model.needsDataSpaceChoice) {
+                DataSpaceChoiceView()
             }
         }
         .animation(.easeInOut(duration: 0.2), value: model.toastMessage)

@@ -95,7 +95,7 @@ struct OrdersView: View {
         // 一笔订单都没有时没有「一行」可点，下半句就不写了；怎么新建由空状态那句话交代。
         ScreenIntro(subtitle: baseOrders.isEmpty
             ? "\(baseOrders.count) 笔订单"
-            : "\(baseOrders.count) 笔订单 · 点一行推进下一步")
+            : "\(baseOrders.count) 笔订单 · 点一行看详情")
     }
 
     // MARK: - 列表
@@ -246,6 +246,10 @@ struct OrdersView: View {
     private func advance(_ order: Order, _ step: OrderStep) {
         Task {
             switch step {
+            case .shot:
+                if await model.advance(order, field: .shot) {
+                    model.showToast("已标记拍摄")
+                }
             case .submitted:
                 if await model.advance(order, field: .submitted) {
                     model.showToast("已标记提审")
@@ -320,18 +324,33 @@ private struct OrderCard: View {
                          onTap: onTap)
                 if let step {
                     // 推进按钮是独立动作，不能嵌进行点击区：有它时单独占最后一行。
-                    HStack(spacing: 6) {
-                        Spacer(minLength: 0)
-                        Text(owedText)
-                            .font(Theme.body(11.5, weight: .semibold))
-                            .foregroundStyle(owedColor)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        OrderStepButton(title: step.title, store: order.store) { onAdvance(step) }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            Spacer(minLength: 0)
+                            owedLabel(owedText, color: owedColor)
+                            OrderStepButton(title: step.title,
+                                            accessibilityAction: step.accessibilityAction,
+                                            store: order.store) { onAdvance(step) }
+                        }
+                        VStack(alignment: .trailing, spacing: 6) {
+                            owedLabel(owedText, color: owedColor)
+                            OrderStepButton(title: step.title,
+                                            accessibilityAction: step.accessibilityAction,
+                                            store: order.store) { onAdvance(step) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
             }
         }
+    }
+
+    private func owedLabel(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(Theme.body(11.5, weight: .semibold))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
     }
 }
 
@@ -339,6 +358,7 @@ private struct OrderCard: View {
 
 /// 下一步推进动作（对应 Web 版 detail.js 的 nextStep）。
 private enum OrderStep {
+    case shot
     case submitted
     case short
     case long
@@ -346,6 +366,7 @@ private enum OrderStep {
 
     var title: String {
         switch self {
+        case .shot: return "标记已拍摄"
         case .submitted: return "提审"
         case .short: return "发副片"
         case .long: return "发正片"
@@ -353,9 +374,18 @@ private enum OrderStep {
         }
     }
 
+    /// 读屏用的动作名；拍摄这一项的标题已经带「标记」，不能再拼一次。
+    var accessibilityAction: String {
+        switch self {
+        case .shot: return "标记已拍摄"
+        default: return "标记\(title)"
+        }
+    }
+
     /// Web 版口径：已拍摄之后，按提审 → 副片 → 正片 → 发布 的顺序推进。
+    /// 订单页是完整工作线，这里额外把「标记已拍摄」也做成行内动作，和首页/详情保持一致。
     static func next(for order: Order) -> OrderStep? {
-        guard let shot = order.shotAt, !shot.isEmpty else { return nil }
+        if (order.shotAt ?? "").isEmpty { return .shot }
         if (order.submittedAt ?? "").isEmpty { return .submitted }
         if Logic.needSub(order) && (order.shortAt ?? "").isEmpty { return .short }
         if Logic.needMain(order) && (order.longAt ?? "").isEmpty { return .long }
@@ -369,6 +399,7 @@ private enum OrderStep {
 /// 行内推进按钮（对应 Web 版 .mini-btn）。
 private struct OrderStepButton: View {
     let title: String
+    let accessibilityAction: String
     /// 读屏标签带上商家名：列表里每张卡都有一个「提审」，光念「提审」分不清是哪家。
     let store: String
     let action: () -> Void
@@ -384,6 +415,6 @@ private struct OrderStepButton: View {
         }
         .frame(minHeight: 44)
         .buttonStyle(.pressable)
-        .accessibilityLabel("标记\(title)：\(store)")
+        .accessibilityLabel("\(accessibilityAction)：\(store)")
     }
 }

@@ -366,6 +366,17 @@ final class TanjiNativeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["已保存到「文件 › 探记」"].waitForExistence(timeout: 4), "应提示导出成功")
     }
 
+    /// 收款页「最近收款」只给最近 8 笔，卡片底部必须有进入全部流水的入口。
+    func testPayTabOpensFullPaymentLedger() {
+        XCTAssertTrue(tabBarButton("收款").waitForExistence(timeout: 12))
+        tabBarButton("收款").tap()
+        let ledger = app.buttons["pay.ledger"].firstMatch
+        scrollTo(ledger)
+        ledger.tap()
+        XCTAssertTrue(app.staticTexts["全部流水"].waitForExistence(timeout: 6), "应打开全部流水弹层")
+        XCTAssertFalse(app.buttons["pay.export"].isHittable, "流水弹层应盖住收款页")
+    }
+
     /// 行程页左右滑切日：左滑去后一天，右滑回今天。在月历上滑，避开「未来 7 天」横条。
     func testTripPageSwipesBetweenDays() {
         XCTAssertTrue(tabBarButton("行程").waitForExistence(timeout: 12))
@@ -465,7 +476,7 @@ final class TanjiNativeUITests: XCTestCase {
 
         // 详情弹层里必须有可执行的动作，才算打开成功。
         // 详情页的行内动作随工作线状态变化，这里只要出现任一推进按钮即可。
-        let candidates = ["到店了，标记已拍摄", "已选完，标记提审", "标记发副片", "标记发正片", "标记已发布"]
+        let candidates = ["标记已拍摄", "已选完，标记提审", "标记发副片", "标记发正片", "标记已发布"]
         let opened = candidates.contains { button(containing: $0).waitForExistence(timeout: 3) }
         XCTAssertTrue(opened, "订单详情应打开并给出推进动作按钮")
     }
@@ -710,9 +721,23 @@ final class TanjiNativeUITests: XCTestCase {
         tabBarButton("首页").tap()
         app.buttons["新建预约"].firstMatch.tap()
 
+        let store = app.textFields["order.field.store"]
+        XCTAssertTrue(store.waitForExistence(timeout: 6))
+        store.tap()
+        store.typeText("多号测试店\n")
+        let price = app.textFields["order.field.price"]
+        XCTAssertTrue(price.waitForExistence(timeout: 4))
+        price.tap()
+        price.typeText("100")
+        // 收起数字键盘，免得挡住下面的账号药丸。
+        let done = app.buttons["keyboard.done"].firstMatch
+        if done.waitForExistence(timeout: 2) { done.tap() }
+
+        // 账号归属在第二组：先滚到它，再做多选。
         let first = app.buttons["order.account.1"]
         let second = app.buttons["order.account.2"]
-        XCTAssertTrue(first.waitForExistence(timeout: 6), "多账号时新建表单应有账号药丸")
+        scrollTo(first)
+        XCTAssertTrue(first.exists, "多账号时新建表单应有账号药丸")
         XCTAssertTrue(first.isSelected, "默认选中第一个账号")
         XCTAssertFalse(second.isSelected)
         let hint = app.staticTexts["order.account.multiHint"]
@@ -723,17 +748,6 @@ final class TanjiNativeUITests: XCTestCase {
         XCTAssertTrue(second.isSelected, "再点第二个账号应两个都选中")
         XCTAssertTrue(hint.waitForExistence(timeout: 4))
         XCTAssertEqual(hint.label, "保存后给这 2 个账号各建一笔订单")
-
-        let store = app.textFields["order.field.store"]
-        store.tap()
-        store.typeText("多号测试店\n")
-        let price = app.textFields["order.field.price"]
-        XCTAssertTrue(price.waitForExistence(timeout: 4))
-        price.tap()
-        price.typeText("100")
-        // 收起数字键盘，免得挡住上面的账号药丸。
-        let done = app.buttons["keyboard.done"].firstMatch
-        if done.waitForExistence(timeout: 2) { done.tap() }
 
         // 把两个都点掉：保存时应被拦下。
         first.tap()

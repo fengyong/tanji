@@ -36,7 +36,12 @@ struct SettingsView: View {
 
     /// 系统通知权限是否被拒：app 里的提醒开关开着，提醒其实也发不出去，要如实标出来。
     @State private var notificationDenied = false
+    @State private var privacyToggling = false
+    @State private var notifySaving = false
     @Environment(\.scenePhase) private var scenePhase
+
+    /// 当前空间的另一边：切换行的标题、toast 都要说清楚会切到哪边。
+    private var otherMode: DataSpace { model.mode == .work ? .demo : .work }
 
     var body: some View {
         NavigationStack {
@@ -83,7 +88,9 @@ struct SettingsView: View {
                     PrivacyToggleButton()
                 }
             }
-            .onAppear(perform: refreshNotificationStatus)
+            .onAppear {
+                Task { await refreshNotificationStatus() }
+            }
             // 截图自测：系统文件选择器自动化点不进去，用启动参数直接弹预览。只弹一次。
             // DebugSelfCheck 整个只在 Debug 构建里存在，Release 包里这段不能编译进去。
             .onAppear {
@@ -99,7 +106,9 @@ struct SettingsView: View {
             }
             // 用户可能刚去系统设置里改了通知权限，回到 app 时重查。
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { refreshNotificationStatus() }
+                if phase == .active {
+                    Task { await refreshNotificationStatus() }
+                }
             }
         }
         .sheet(item: $sheet) { payload in
@@ -120,15 +129,15 @@ struct SettingsView: View {
                 SettingsSchemaView()
             }
         }
-        .confirmationDialog("清空当前数据？",
+        .confirmationDialog("清空当前\(model.mode.title)数据？",
                             isPresented: $showClearConfirm,
                             titleVisibility: .visible) {
-            Button("清空订单与流水", role: .destructive) { clearCurrentData() }
+            Button("清空\(model.mode.title)空间的订单与流水", role: .destructive) { clearCurrentData() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("订单与流水会清空，账号与设置保留，替换前会自动备份。")
+            Text("只会清空当前「\(model.mode.title)」空间；账号与设置保留，替换前会自动备份。")
         }
-        .confirmationDialog("恢复替换前的数据？",
+        .confirmationDialog("恢复当前\(model.mode.title)空间替换前的数据？",
                             isPresented: $showRestoreConfirm,
                             titleVisibility: .visible) {
             Button("恢复", role: .destructive) { restoreCheckpoint() }
@@ -309,7 +318,7 @@ struct SettingsView: View {
                     checkpointRow(showsDivider: false)
                 }
             }
-            Text("导出的文件都存在「文件」App 的「探记」文件夹里（我的 iPhone → 探记）；导入时从同一个文件夹里选 JSON 备份。")
+            Text("导出的文件都存在「文件」App 的「探记」文件夹里（我的 iPhone → 探记）；导入时从同一个文件夹里选 JSON 备份。所有导出和清空都只作用于当前「\(model.mode.title)」空间。")
                 .font(Theme.body(10.5))
                 .foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)
@@ -413,7 +422,7 @@ struct SettingsView: View {
         do {
             let url = try BackupService.exportCheckpoint(payload)
             // 这一行没有展示文件名的地方，文件名只在提示里给。
-            model.showToast("已保存到「文件 › 探记」：\(url.lastPathComponent)")
+            model.showToast("已导出当前「\(model.mode.title)」空间的替换前备份：\(url.lastPathComponent)")
         } catch {
             model.showToast("导出失败：\(error.localizedDescription)")
         }
@@ -434,74 +443,159 @@ struct SettingsView: View {
             SectionTitle("提醒与隐私")
             CardBox(padding: 2) {
                 VStack(spacing: 0) {
-                    Button {
-                        Task { await model.toggleAmountPrivacy() }
-                    } label: {
-                        SettingsMenuRow(title: "隐私模式",
-                                       subtitle: "仅 Face ID 可隐藏或显示，重启后保留",
-                                       showsDivider: true,
-                                       leading: {
-                                           SettingsMenuIcon(systemName: "eye.slash",
-                                                            background: Theme.brandSoft,
-                                                            ink: Theme.brandInk)
-                                       },
-                                       trailing: {
-                                           SettingsTagBadge(text: model.privacyHidden ? "已开启" : "已关闭",
-                                                           off: !model.privacyHidden)
-                                       })
-                    }
-                    .frame(minHeight: 44)
-                    .buttonStyle(.pressable)
+                    settingsSwitchRow(
+                        title: "隐私模式",
+                        subtitle: "开启后隐藏金额；切换需 Face ID 验证，重启后保留",
+                        showsDivider: true,
+                        leading: {
+                            SettingsMenuIcon(systemName: "eye.slash",
+                                             background: Theme.brandSoft,
+                                             ink: Theme.brandInk)
+                        },
+                        accessory: { EmptyView() },
+                        isOn: privacyBinding,
+                        disabled: privacyToggling,
+                        toggleLabel: "隐私模式",
+                        toggleIdentifier: "privacy.switch"
+                    )
 
                     thresholdRow
 
-                    Button {
-                        let next = !model.data.notifyEnabled
-                        Task {
-                            let ok = await model.setNotifyEnabled(next)
-                            guard ok else {
-                                model.showToast("保存失败：通知开关未落盘，请重试")
-                                return
+                    settingsSwitchRow(
+                        title: "逾期催收每日提醒",
+                        subtitle: notifyBlocked
+                            ? "系统通知权限已关闭，提醒发不出去"
+                            : "每天 09:00 · 只提醒查看催收清单，不含金额",
+                        showsDivider: notifyBlocked,
+                        leading: {
+                            SettingsMenuIcon(systemName: "bell",
+                                             background: Theme.blueSoft,
+                                             ink: Theme.blue)
+                        },
+                        accessory: {
+                            if notifyBlocked {
+                                SettingsTagBadge(text: "未生效", warning: true)
                             }
-                            let systemDenied = await Notifications.center.authorizationStatus() == .denied
-                            if next && systemDenied {
-                                model.showToast("已开启，但系统通知权限是关闭的，暂时收不到提醒")
-                            } else {
-                                model.showToast(next ? "已开启每日催收提醒" : "已关闭每日催收提醒")
-                            }
+                        },
+                        isOn: notifyBinding,
+                        disabled: notifySaving,
+                        toggleLabel: "逾期催收每日提醒",
+                        toggleIdentifier: "notify.switch"
+                    )
+
+                    if notifyBlocked {
+                        Button {
+                            openSystemNotificationSettings()
+                        } label: {
+                            SettingsMenuRow(title: "打开系统通知设置",
+                                           subtitle: "在 iOS 设置里允许探记发送通知",
+                                           showsDivider: false,
+                                           leading: {
+                                               SettingsMenuIcon(systemName: "gearshape",
+                                                                background: Theme.paperDeep,
+                                                                ink: Theme.ink2)
+                                           },
+                                           trailing: { SettingsChevron() })
                         }
-                    } label: {
-                        SettingsMenuRow(title: "逾期催收每日提醒",
-                                       subtitle: notifyBlocked
-                                           ? "系统通知权限已关闭，提醒发不出去。去 iOS「设置 › 探记 › 通知」打开"
-                                           : "每天 09:00 · 只报条数与最长天数，不含金额",
-                                       showsDivider: false,
-                                       leading: {
-                                           SettingsMenuIcon(systemName: "bell",
-                                                            background: Theme.blueSoft,
-                                                            ink: Theme.blue)
-                                       },
-                                       trailing: {
-                                           if notifyBlocked {
-                                               SettingsTagBadge(text: "未生效", warning: true)
-                                           } else {
-                                               SettingsTagBadge(text: model.data.notifyEnabled ? "已开启" : "已关闭",
-                                                               off: !model.data.notifyEnabled)
-                                           }
-                                       })
+                        .frame(minHeight: 44)
+                        .buttonStyle(.pressable)
                     }
-                    .frame(minHeight: 44)
-                    .buttonStyle(.pressable)
                 }
             }
         }
     }
 
+    /// 设置里的原生开关行：整行不再是按钮，语义交给系统 Toggle（读屏也会念“开关”）。
+    private func settingsSwitchRow<Leading: View, Accessory: View>(
+        title: String,
+        subtitle: String,
+        showsDivider: Bool,
+        @ViewBuilder leading: () -> Leading,
+        @ViewBuilder accessory: () -> Accessory,
+        isOn: Binding<Bool>,
+        disabled: Bool,
+        toggleLabel: String,
+        toggleIdentifier: String
+    ) -> some View {
+        HStack(spacing: 11) {
+            leading()
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(Theme.body(14, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(Theme.body(10.5))
+                    .foregroundStyle(Theme.sub)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .layoutPriority(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            accessory()
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .tint(Theme.brandAction)
+                .disabled(disabled)
+                .accessibilityLabel(toggleLabel)
+                .accessibilityIdentifier(toggleIdentifier)
+        }
+        .padding(.vertical, 13)
+        .padding(.horizontal, 13)
+        .overlay(alignment: .bottom) {
+            if showsDivider {
+                Rectangle()
+                    .fill(Theme.line)
+                    .frame(height: 1)
+                    .padding(.leading, 56)
+            }
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
+    private var privacyBinding: Binding<Bool> {
+        Binding(get: { model.privacyHidden }, set: { newValue in
+            guard !privacyToggling, newValue != model.privacyHidden else { return }
+            privacyToggling = true
+            Task {
+                await model.toggleAmountPrivacy()
+                privacyToggling = false
+            }
+        })
+    }
+
+    private var notifyBinding: Binding<Bool> {
+        Binding(get: { model.data.notifyEnabled }, set: { newValue in
+            guard !notifySaving, newValue != model.data.notifyEnabled else { return }
+            notifySaving = true
+            Task {
+                let ok = await model.setNotifyEnabled(newValue)
+                notifySaving = false
+                guard ok else {
+                    model.showToast("保存失败：通知开关未落盘，请重试")
+                    return
+                }
+                await refreshNotificationStatus()
+                if newValue && notificationDenied {
+                    model.showToast("已开启，但系统通知权限是关闭的，暂时收不到提醒")
+                } else {
+                    model.showToast(newValue ? "已开启每日催收提醒" : "已关闭每日催收提醒")
+                }
+            }
+        })
+    }
+
+    private func openSystemNotificationSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+    }
+
     /// 开关开着、但系统通知权限被拒：提醒发不出去。
     private var notifyBlocked: Bool { model.data.notifyEnabled && notificationDenied }
 
-    private func refreshNotificationStatus() {
-        Task { notificationDenied = await Notifications.center.authorizationStatus() == .denied }
+    private func refreshNotificationStatus() async {
+        notificationDenied = await Notifications.center.authorizationStatus() == .denied
     }
 
     /// 尾款催收阈值：只允许 7 / 15 / 30 / 45 四档（与 Web 版一致）。
@@ -516,12 +610,14 @@ struct SettingsView: View {
                        },
                        trailing: {
                            HStack(spacing: 2) {
-                               stepperButton(systemName: "minus", delta: -1)
+                               stepperButton(systemName: "minus", label: "降低催收阈值",
+                                             delta: -1, disabled: !canDecreaseThreshold)
                                Text("\(model.threshold) 天")
                                    .font(Theme.body(12, weight: .heavy))
                                    .foregroundStyle(Theme.ink)
                                    .frame(minWidth: 52)
-                               stepperButton(systemName: "plus", delta: 1)
+                               stepperButton(systemName: "plus", label: "提高催收阈值",
+                                             delta: 1, disabled: !canIncreaseThreshold)
                            }
                            .padding(2)
                            .background(Theme.paperDeep.opacity(0.75),
@@ -529,25 +625,31 @@ struct SettingsView: View {
                        })
     }
 
-    private func stepperButton(systemName: String, delta: Int) -> some View {
+    private static let thresholdOptions = [7, 15, 30, 45]
+    private var thresholdIndex: Int { Self.thresholdOptions.firstIndex(of: model.threshold) ?? 0 }
+    private var canDecreaseThreshold: Bool { thresholdIndex > 0 }
+    private var canIncreaseThreshold: Bool { thresholdIndex < Self.thresholdOptions.count - 1 }
+
+    private func stepperButton(systemName: String, label: String, delta: Int, disabled: Bool) -> some View {
         Button {
             changeThreshold(by: delta)
         } label: {
             Image(systemName: systemName)
                 .font(Theme.body(14, weight: .bold))
                 .foregroundStyle(Theme.ink)
-                .frame(minWidth: 38, minHeight: 38)
+                .frame(minWidth: 44, minHeight: 44)
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .frame(minHeight: 44)
         .buttonStyle(.pressable)
+        .disabled(disabled)
+        .opacity(disabled ? 0.35 : 1)
+        .accessibilityLabel(label)
     }
 
     /// 阈值按 7 / 15 / 30 / 45 逐档步进。
     private func changeThreshold(by delta: Int) {
-        let options = [7, 15, 30, 45]
-        guard let index = options.firstIndex(of: model.threshold) else { return }
-        let next = options[min(options.count - 1, max(0, index + delta))]
+        let options = Self.thresholdOptions
+        let next = options[min(options.count - 1, max(0, thresholdIndex + delta))]
         guard next != model.threshold else { return }
         let delta = next - model.threshold
         Task {
@@ -598,7 +700,7 @@ struct SettingsView: View {
             }
         }
         .onAppear(perform: fillMedalRulesIfNeeded)
-        .onChange(of: model.mode) { _ in
+        .onChange(of: model.mode) { _, _ in
             fillMedalRulesIfNeeded()
         }
         // 导入 / 恢复 / 清空会把门槛换成另一套值：输入框必须跟着换成新值，
@@ -700,17 +802,21 @@ struct SettingsView: View {
 
     private var spaceSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionTitle("数据空间")
+            SectionTitle(text: "数据空间") {
+                DataSpaceBadge(mode: model.mode)
+            }
             CardBox(padding: 2) {
                 Button {
-                    let target: DataSpace = model.mode == .work ? .demo : .work
+                    let target = otherMode
                     Task {
                         let ok = await model.switchMode(target)
-                        model.showToast(ok ? "已切换数据空间，原数据未改动" : "切换失败：当前数据仍保留，请先处理保存错误")
+                        model.showToast(ok
+                                        ? "已切换到「\(target.title)」数据，原数据未改动"
+                                        : "切换失败：当前数据仍保留，请先处理保存错误")
                     }
                 } label: {
-                    SettingsMenuRow(title: "切换数据空间",
-                                   subtitle: "两套数据独立保存，切换不会覆盖另一套",
+                    SettingsMenuRow(title: "切换到\(otherMode.title)数据",
+                                   subtitle: "当前为「\(model.mode.title)」数据 · 两套数据独立保存，切换不会覆盖另一套",
                                    showsDivider: false,
                                    leading: {
                                        SettingsMenuIcon(systemName: "arrow.left.arrow.right",
@@ -734,8 +840,8 @@ struct SettingsView: View {
                 Button {
                     showClearConfirm = true
                 } label: {
-                    SettingsMenuRow(title: "清空当前数据",
-                                   subtitle: "清空订单与流水，账号与设置保留；替换前自动备份",
+                    SettingsMenuRow(title: "清空当前\(model.mode.title)数据",
+                                   subtitle: "清空该空间的订单与流水，账号与设置保留；替换前自动备份",
                                    titleColor: Theme.red,
                                    showsDivider: false,
                                    leading: {
@@ -762,7 +868,9 @@ struct SettingsView: View {
                               medalRules: model.medalRules)
         Task {
             let ok = await model.replaceData(emptied, keepNotifyEnabled: true)
-            model.showToast(ok ? "已清空，替换前数据可在设置页恢复" : "清空失败：数据未被改动")
+            model.showToast(ok
+                            ? "已清空「\(model.mode.title)」空间，替换前数据可在设置页恢复"
+                            : "清空失败：数据未被改动")
         }
     }
 
@@ -771,14 +879,14 @@ struct SettingsView: View {
         guard let payload = model.checkpointPayload() else {
             return "现在没有可用的替换前备份。"
         }
-        return "恢复替换前的 \(payload.orders.count) 笔订单和 \(payload.payments.count) 笔流水？当前数据将作为新的替换前备份保留。"
+        return "恢复当前「\(model.mode.title)」空间替换前的 \(payload.orders.count) 笔订单和 \(payload.payments.count) 笔流水？当前数据将作为新的替换前备份保留。"
     }
 
     /// 恢复替换前的数据（恢复点由 replaceData 内部自动维护）。
     private func restoreCheckpoint() {
         Task {
             let ok = await model.restoreFromCheckpoint()
-            model.showToast(ok ? "已恢复替换前数据" : "没有可用的替换前备份")
+            model.showToast(ok ? "已恢复当前「\(model.mode.title)」空间的替换前数据" : "没有可用的替换前备份")
         }
     }
 

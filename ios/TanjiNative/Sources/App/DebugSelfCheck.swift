@@ -54,6 +54,10 @@ enum DebugSelfCheck {
 
     /// 把通知中心换成「系统权限已被拒」的假实现（仅 UI 测试）。
     static var forceNotifyDenied: Bool { arguments.contains("-tanji-notify-denied") }
+
+    /// 自动在五个标签页之间切换并输出主线程帧间隔统计（仅 Debug 性能验证）。
+    static var tabSwitchPerfProbe: Bool { arguments.contains("-tanji-tab-perf") }
+
 }
 
 /// 「系统通知权限已被拒」的假通知中心：不排任何通知，只如实回答权限状态。

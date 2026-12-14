@@ -29,7 +29,7 @@ struct ScheduleShareCard: View {
     private static let sub = Color(hex: "#7B837B")
     private static let brand = Color(hex: "#E9683C")
 
-    /// 整张图的高度：没有单的那天也留一行写「今天不排片」。
+    /// 整张图的高度：没有单的那天也留一行写「当天不排片」。
     static func height(orderCount: Int) -> CGFloat {
         240 + CGFloat(max(orderCount, 1)) * (rowHeight + rowGap) + 110
     }
@@ -52,7 +52,7 @@ struct ScheduleShareCard: View {
             header(count: list.count)
             VStack(alignment: .leading, spacing: Self.rowGap) {
                 if list.isEmpty {
-                    Text("今天不排片，给自己留点余量。")
+                    Text("当天不排片，给自己留点余量。")
                         .font(.system(size: 30, weight: .medium))
                         .foregroundStyle(Self.sub)
                         .frame(height: Self.rowHeight, alignment: .leading)

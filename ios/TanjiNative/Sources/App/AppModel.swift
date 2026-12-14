@@ -92,6 +92,10 @@ final class AppModel: ObservableObject {
     @Published var statsPeriod = "7"
     @Published var selectedDay = Format.today()
     @Published var tripMonth = Date()
+    /// 当前自然日。跨日 / 回到前台时刷新；视图直接依赖它，避免页面停在昨天的“今日”。
+    @Published private(set) var today = Format.today()
+    /// 首次安装、还没有记住过数据空间时，让用户在「工作 / 演示」之间明确选一次。
+    @Published var needsDataSpaceChoice = false
 
     /// 选中行程页的某一天；不在当前显示的月份就翻过去（与 `TripView.selectDay` 同口径）。
     func selectTripDay(_ day: String) {
@@ -163,12 +167,52 @@ final class AppModel: ObservableObject {
         }
         lastSyncedData = data
         writeProtected = loaded.uncertain
+        // 全新安装（两个空间都没有快照、也没记住过空间）时先选空间，避免真实订单被记进演示数据。
+        let noSnapshots = work.snapshot == nil && demo.snapshot == nil
+        var skipChoice = false
+        #if DEBUG
+        // UI 测试 / 自动截图都靠 -tanji-reset 起步，演示种子当前就是它们的约定起点。
+        if DebugSelfCheck.resetOnLaunch && noSnapshots && remembered == nil {
+            skipChoice = true
+            store.rememberMode(selected)
+        }
+        #endif
+        needsDataSpaceChoice = remembered == nil && noSnapshots && !loaded.uncertain && !skipChoice
         ready = true
         if writeProtected {
             status = "本机快照读取异常，已暂停写入以保护原数据。若已显示恢复数据，请先导出 JSON 备份留存。"
         }
         if data.orders.isEmpty && data.payments.isEmpty && snapshot == nil && selected == .work && !writeProtected {
             await save()
+        }
+    }
+
+    /// 首次启动选择数据空间：选演示时当前就是演示种子；选工作则切到工作空间。
+    @discardableResult
+    func completeInitialSpaceChoice(_ target: DataSpace) async -> Bool {
+        if target != mode {
+            guard await switchMode(target) else { return false }
+        } else {
+            store.rememberMode(target)
+        }
+        needsDataSpaceChoice = false
+        return true
+    }
+
+    /// 跨过 00:00 或回到前台：刷新“今天”，如果用户原来选中的就是昨天（原今天），跟着推进到新一天。
+    func refreshDayContext(now: Date = Date()) {
+        let newDay = Format.dayString(now)
+        guard newDay != today else { return }
+        let previousDay = today
+        let wasShowingToday = selectedDay == previousDay
+        today = newDay
+        guard wasShowingToday else { return }
+        selectedDay = newDay
+        guard let date = Format.parseDay(newDay) else { return }
+        let wanted = Format.businessCalendar.dateComponents([.year, .month], from: date)
+        let shown = Format.businessCalendar.dateComponents([.year, .month], from: tripMonth)
+        if wanted.year != shown.year || wanted.month != shown.month {
+            tripMonth = date
         }
     }
 
@@ -180,7 +224,7 @@ final class AppModel: ObservableObject {
     func save() async -> Bool {
         guard ready, !writeProtected else { return false }
         while let task = saveTask {
-            await task.value
+            _ = await task.value
         }
         guard ready, !writeProtected, !busy else { return false }
         let task = Task { [weak self] in
@@ -305,7 +349,8 @@ final class AppModel: ObservableObject {
         orderChip = "all"
         payBucket = "all"
         accountFilter = nil
-        selectedDay = Format.today()
+        selectedDay = today
+        tripMonth = Date()
     }
 
     #if DEBUG
@@ -516,7 +561,7 @@ final class AppModel: ObservableObject {
         return await save()
     }
 
-    /// 行内推进：到店打卡 / 提审 / 副片发出 / 正片发出。
+    /// 行内推进：标记已拍摄 / 提审 / 副片发出 / 正片发出。
     /// 返回这次推进是否生效并落盘。
     ///
     /// 「下一步」按钮是原地替换的（提审 → 发副片 → 发正片）：快速双击一下，第一下
@@ -609,9 +654,27 @@ final class AppModel: ObservableObject {
 
     @discardableResult
     func deletePayment(_ payment: Payment) async -> Bool {
-        data.payments.removeAll { $0.id == payment.id }
+        // 按具体那一条删，不能按 Payment.id 整批删：同单、同分钟、同额的两笔流水可能算出相同的 id。
+        guard let index = data.payments.firstIndex(of: payment) else { return false }
+        data.payments.remove(at: index)
         syncReceiptMarkers(orderId: payment.oid)
         return await save()
+    }
+
+    /// 删除单笔流水后的「撤销」：把同一条流水放回去；订单已删除时不恢复，避免留下孤儿流水。
+    func restoreDeletedPaymentAction(for payment: Payment) -> ToastAction {
+        ToastAction(title: "撤销") { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard self.order(payment.oid) != nil else {
+                    self.showToast("订单已不存在，无法恢复这笔流水")
+                    return
+                }
+                if await self.addPayment(payment) {
+                    self.showToast("已恢复这笔流水")
+                }
+            }
+        }
     }
 
     /// 补记某一期已收（不进收款表单）。成功时返回刚写的那一笔流水，给提示条上的「撤销」用；

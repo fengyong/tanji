@@ -55,7 +55,22 @@ struct DailyIncomeChart: View {
                     .foregroundStyle(Theme.green)
             }
 
-            if hasIncome {
+            if masked && hasIncome {
+                // 金额隐藏时不能只遮文字：柱高、最高单日日期和 Swift Charts 自动生成的
+                // 数据点无障碍标签仍会泄露数值。直接换成说明，不留任何可推断的图形。
+                VStack(alignment: .leading, spacing: 7) {
+                    Label("金额已隐藏", systemImage: "eye.slash")
+                        .font(Theme.body(12, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                    Text("验证后才会显示每日实收图、最高单日与金额。")
+                        .font(Theme.body(11.5))
+                        .foregroundStyle(Theme.sub)
+                }
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("每日实收图，金额已隐藏")
+            } else if hasIncome {
                 // 摘要：不看图也知道量级。三格必须等高，否则第三格多一行脚注会把另两格顶歪。
                 HStack(spacing: 8) {
                     summaryCell(title: "区间合计", value: maskAmount(total))

@@ -47,6 +47,9 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UIApplicationSupportsIndirectInputEvents: true
+        # iPhone 15 Pro 起支持 ProMotion；不写这个键时系统把 App 的自绘动画锁在 60Hz，
+        # 和系统 120Hz 的标签栏/页面过渡比起来会发涩。这里允许系统按需升到 120Hz。
+        CADisableMinimumFrameDurationOnPhone: true
         # 视觉支持浅色与深色两套：主题色都是动态色（Color.dynamic），
         # 不再锁死浅色。之前锁浅色是因为未显式设色的 TextField/DatePicker
         # 在深色下会用白字落在米色背景上；现在这些控件都显式设了前景色。

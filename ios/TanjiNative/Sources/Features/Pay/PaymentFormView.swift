@@ -316,6 +316,10 @@ final class PaymentSubmission: ObservableObject {
                 errorText = "请填写有效的到账时间"
                 return false
             }
+            guard at <= Logic.nowString() else {
+                errorText = "到账时间不能晚于现在"
+                return false
+            }
 
             let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
             let payment = Payment(oid: order.id, kind: kind, amount: Double(cents) / 100,

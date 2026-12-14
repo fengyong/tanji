@@ -328,13 +328,24 @@ enum Logic {
         guard let base = Format.parseDay(fromISO),
               let start = calendar.date(from: calendar.dateComponents([.year, .month, .day], from: base))
         else { return [] }
-        return (0..<max(0, days)).map { index in
+        let dayStrings: [String] = (0..<max(0, days)).map { index in
             guard let date = calendar.date(byAdding: .day, value: index, to: start) else {
-                return DaySummary(day: fromISO, count: 0, sum: 0)
+                return fromISO
             }
-            let day = iso(date)
-            let list = orders.filter { validDateTime($0.appt) && $0.appt.hasPrefix(day) }
-            return DaySummary(day: day, count: list.count, sum: list.reduce(0) { $0 + $1.price })
+            return iso(date)
+        }
+        // 不要按天 × 订单反复调用 validDateTime/parseLocal：先解析一次订单，再按日期前缀归桶。
+        var buckets: [String: (count: Int, sum: Double)] = [:]
+        for order in orders where validDateTime(order.appt) {
+            let day = String(order.appt.prefix(10))
+            var bucket = buckets[day] ?? (0, 0)
+            bucket.count += 1
+            bucket.sum += order.price
+            buckets[day] = bucket
+        }
+        return dayStrings.map { day in
+            let bucket = buckets[day] ?? (0, 0)
+            return DaySummary(day: day, count: bucket.count, sum: bucket.sum)
         }
     }
 

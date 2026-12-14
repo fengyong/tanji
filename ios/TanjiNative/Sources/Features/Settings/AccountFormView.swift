@@ -323,7 +323,9 @@ struct AccountFormView: View {
     // MARK: - 色板
 
     private var palette: some View {
-        HStack(spacing: 10) {
+        // 8 个颜色排成一行时，每个命中区只有约 31pt 宽；改成 4×2，每格都满 44pt。
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4),
+                  spacing: 10) {
             ForEach(Array(AccountPalette.swatches.enumerated()), id: \.offset) { index, swatch in
                 Button {
                     colorIndex = index
@@ -337,8 +339,7 @@ struct AccountFormView: View {
                                 .foregroundStyle(.white)
                         }
                     }
-                    .frame(maxWidth: .infinity)
-                    .aspectRatio(1, contentMode: .fit)
+                    .frame(width: 46, height: 46)
                     .overlay {
                         if colorIndex == index {
                             Circle().stroke(Theme.ink, lineWidth: 2)
@@ -347,10 +348,13 @@ struct AccountFormView: View {
                     .overlay {
                         Circle().stroke(Color.black.opacity(0.06), lineWidth: 1)
                     }
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 52)
+                    .contentShape(Rectangle())
                 }
-                .frame(minHeight: 44)
                 .buttonStyle(.pressable)
                 .accessibilityLabel(swatch.name)
+                .accessibilityAddTraits(colorIndex == index ? .isSelected : [])
             }
         }
     }
